@@ -279,9 +279,6 @@ fn asks_windows(path: &Path, entry: &Entry) -> bool {
 /// icon size shouldn't ask the phone again.
 const DEVICE_PX: u32 = 384;
 
-/// Largest side a folder's custom icon is asked at: an `.ico`'s largest frame.
-const FOLDER_ICON_MAX: u32 = 256;
-
 fn icon_is_per_file(ext: &str) -> bool {
     let mut state = PER_FILE_ICONS.lock();
     if let Some(&known) = state.known.get(ext) {
@@ -338,7 +335,15 @@ impl MediaKey {
     /// Key for the file at `path` (whose listing entry is `entry`).
     pub(crate) fn at(path: PathBuf, entry: &Entry, thumbnail_px: Option<u32>) -> Option<Self> {
         if entry.is_dir_like() {
-            return Self::folder_icon(path, entry, thumbnail_px);
+            // Windows 10's folder icon, straight from the shell. Custom icons from desktop.ini
+            // are deliberately not read here: the browse area follows Explorer's own look.
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: 0,
+                kind: MediaKind::SystemIcon,
+                px: 0,
+            });
         }
         // A design file's own thumbnail (#365), until it turns out to have none: then its type's
         // icon, below. Without thumbnails (Details) that icon at once.
@@ -384,26 +389,24 @@ impl MediaKey {
                 px,
             });
         }
-        if wants_type_icon(entry)
-            && !entry.is_cloud_placeholder()
-            && icon_is_per_file(entry.extension())
-        {
-            // The registered icon is the file's own (`%1`): ask for this file, like `.ico`. Not
-            // for an online-only cloud file: reading it would download it.
-            return Some(Self {
-                path,
-                modified: entry.modified,
-                size: entry.size,
-                kind: MediaKind::SystemIcon,
-                px: 0,
-            });
+        // The picture a file can show in place of an icon: only where the view wants thumbnails,
+        // and only for a type Arke or Windows can make one of. A file that has a picture keeps it
+        // — the icons view looks like Explorer, which draws the picture, not the type's icon.
+        let picture = thumbnail_px.filter(|_| {
+            can_video_thumbnail(entry)
+                || can_audio_thumbnail(entry)
+                || maybe_transport_stream(entry)
+                || can_office_thumbnail(entry)
+                || can_oversized_thumbnail(entry)
+                || can_thumbnail(entry)
+                || can_pdf_thumbnail(entry)
+        });
+        // Win10 browse look: a file with no picture of its own wears the icon Windows has for its
+        // type, instead of Arke's own glyphs.
+        if picture.is_none() {
+            return Self::win10_icon(path, entry);
         }
-        if let Some(key) = Self::type_icon(entry) {
-            return Some(key);
-        }
-        let (kind, px) = if wants_system_icon(entry) {
-            (MediaKind::SystemIcon, 0)
-        } else if can_video_thumbnail(entry)
+        let (kind, px) = if can_video_thumbnail(entry)
             || can_audio_thumbnail(entry)
             || maybe_transport_stream(entry)
             || can_office_thumbnail(entry)
@@ -413,13 +416,13 @@ impl MediaKey {
             // Made by Windows in the thumbnail host. A `.ts` file is a video only if its first
             // bytes say so, which the loader reads (D703): TypeScript keeps its icon. An Office
             // document without a thumbnail from Windows keeps its icon too.
-            (MediaKind::Video, thumbnail_px?)
+            (MediaKind::Video, picture?)
         } else if can_pdf_thumbnail(entry) {
-            (MediaKind::Pdf, thumbnail_px?)
+            (MediaKind::Pdf, picture?)
         } else {
             (
                 MediaKind::Thumbnail,
-                thumbnail_px.filter(|_| can_thumbnail(entry))?,
+                picture.filter(|_| can_thumbnail(entry))?,
             )
         };
         Some(Self {
@@ -450,28 +453,13 @@ impl MediaKey {
                 });
             }
         }
-        Self::type_icon(entry)
-    }
-
-    /// Key for a folder's custom icon: only folders Windows would read a `desktop.ini` for (the
-    /// read-only or system attribute, `localized::may_have_name`), so most folders ask nothing; a
-    /// folder whose `desktop.ini` names no icon keeps the theme's. With thumbnails (the icons
-    /// view) it is asked at the thumbnail size, so it fills the tile as Explorer's extra large
-    /// icons do; otherwise at the list icon's size ([`Self::with_icon_px`]).
-    fn folder_icon(path: PathBuf, entry: &Entry, thumbnail_px: Option<u32>) -> Option<Self> {
-        (crate::localized::may_have_name(entry.attributes) && !entry.is_cloud_placeholder()).then(
-            || Self {
-                path,
-                modified: entry.modified,
-                size: 0,
-                kind: MediaKind::FolderIcon,
-                px: thumbnail_px.map_or(0, |px| px.min(FOLDER_ICON_MAX)),
-            },
-        )
+        // Windows 10's browse look: the type's icon, looked up by extension (it reads nothing, so
+        // it is safe on shares and for cloud placeholders).
+        Self::win10_type_icon(entry)
     }
 
     /// Whether the icons view shows the pictures a folder holds on its icon (#324): a plain
-    /// folder, not one with a custom icon of its own ([`Self::folder_icon`]), a link (it may lead
+    /// folder, not one with a custom icon of its own, a link (it may lead
     /// anywhere, a network share included) or an online-only cloud folder (listing it downloads).
     pub(crate) fn shows_pictures(entry: &Entry) -> bool {
         entry.kind == arke_core::EntryKind::Dir
@@ -498,14 +486,18 @@ impl MediaKey {
         })
     }
 
-    /// Key for the custom icon of the folder at `path`, as a favorite shows it (`px`: the
-    /// physical size it is drawn at). Not knowing the folder's attributes, the loader checks them.
-    pub(crate) fn favorite_icon(path: PathBuf, px: u32) -> Self {
+    /// Key for the icon Windows has for a place in the sidebar: `name` is a shell parsing name —
+    /// a folder's path, a drive root, or a special folder's `::{CLSID}` (the Recycle Bin, This PC,
+    /// Network) — and `px` the physical size it is drawn at. The shell draws its own icon for it,
+    /// colors and all, which is what the navigation pane shows: no `desktop.ini` bookkeeping and
+    /// no "known folder" substitution, so Desktop, Downloads and Pictures look as they do in File
+    /// Explorer. `None` on a Unix desktop, whose places keep their theme icons.
+    pub(crate) fn shell_place(name: &Path, px: u32) -> Self {
         Self {
-            path,
+            path: name.to_path_buf(),
             modified: None,
             size: 0,
-            kind: MediaKind::FolderIcon,
+            kind: MediaKind::SystemIcon,
             px,
         }
     }
@@ -515,6 +507,43 @@ impl MediaKey {
     /// thumbnails and file icons aren't loaded (network shares).
     pub(crate) fn type_icon(entry: &Entry) -> Option<Self> {
         (wants_type_icon(entry)
+            && (entry.is_cloud_placeholder() || !icon_is_per_file(entry.extension())))
+        .then(|| Self {
+            path: PathBuf::from(format!("{TYPE_ICON_PREFIX}{}", entry.extension())),
+            modified: None,
+            size: 0,
+            kind: MediaKind::SystemIcon,
+            px: 0,
+        })
+    }
+
+    /// Windows 10's browse look for a file that shows no picture of its own: the icon the shell has
+    /// for its type. A per-file icon (apps, shortcuts, `.ico`, and types whose `DefaultIcon` is
+    /// `%1`) is asked for by path; every other type by extension, which reads no file and works on
+    /// shares and cloud placeholders too.
+    fn win10_icon(path: PathBuf, entry: &Entry) -> Option<Self> {
+        if !entry.is_cloud_placeholder()
+            && (wants_system_icon(entry) || icon_is_per_file(entry.extension()))
+        {
+            // The registered icon is the file's own (`%1`): ask for this file, like `.ico`. Not
+            // for an online-only cloud file: reading it would download it.
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: entry.size,
+                kind: MediaKind::SystemIcon,
+                px: 0,
+            });
+        }
+        Self::win10_type_icon(entry)
+    }
+
+    /// Windows' icon for any file type, keyed by extension. Unlike [`Self::type_icon`] this does
+    /// not wait for a type the theme lacks: every extension in the browse area gets the icon the
+    /// shell registered for it, whether or not Arke has an SVG for that kind.
+    fn win10_type_icon(entry: &Entry) -> Option<Self> {
+        (entry.kind == arke_core::EntryKind::File
+            && !entry.extension().is_empty()
             && (entry.is_cloud_placeholder() || !icon_is_per_file(entry.extension())))
         .then(|| Self {
             path: PathBuf::from(format!("{TYPE_ICON_PREFIX}{}", entry.extension())),
