@@ -18,6 +18,12 @@ doctest = false
 name = "arke"
 path = "src/main.rs"
 
+[features]
+# Debug builds keep a console window for the log. With this, a debug `arke.exe` opens a plain
+# window instead, like a release build — for one that is double-clicked rather than run from a
+# terminal.
+windowed = []
+
 [dependencies]
 arke-core.workspace = true
 arke-notes.workspace = true
