@@ -2368,6 +2368,33 @@ pub(crate) mod shader_resources {
         }
     }
 
+    /// Where the debug renderer reads the shader source it compiles at run time.
+    ///
+    /// `CARGO_MANIFEST_DIR` is where this crate was when it was built, and a debug build keeps
+    /// reading `shaders.hlsl` from there every start. A build that was moved after it was made
+    /// (Arke's debug binary ships next to its source, and the tree can be moved) therefore finds
+    /// nothing at that path and fails to open a window, `os error 3`. The trees above the running
+    /// executable are tried after it, so a moved build still finds its own shaders.
+    #[cfg(debug_assertions)]
+    fn shader_source_path() -> Result<std::path::PathBuf> {
+        const IN_TREE: &str = "third_party/gpui-pre-windows/src/shaders.hlsl";
+        let mut candidates = vec![
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/shaders.hlsl"),
+        ];
+        if let Ok(exe) = std::env::current_exe() {
+            candidates.extend(exe.ancestors().skip(1).map(|dir| dir.join(IN_TREE)));
+        }
+        candidates.push(std::path::PathBuf::from(IN_TREE));
+        let mut tried = Vec::new();
+        for candidate in candidates {
+            match candidate.canonicalize() {
+                Ok(path) => return Ok(path),
+                Err(_) => tried.push(candidate.display().to_string()),
+            }
+        }
+        anyhow::bail!("no shaders.hlsl found (tried {})", tried.join(", "))
+    }
+
     #[cfg(debug_assertions)]
     pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
         unsafe {
@@ -2390,9 +2417,7 @@ pub(crate) mod shader_resources {
 
             let mut compile_blob = None;
             let mut error_blob = None;
-            let shader_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("src/shaders.hlsl")
-                .canonicalize()?;
+            let shader_path = shader_source_path()?;
 
             let entry_point = PCSTR::from_raw(entry.as_ptr());
             let target_cstr = PCSTR::from_raw(target.as_ptr());
