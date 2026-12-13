@@ -312,10 +312,9 @@ impl Render for Explorer {
                     .flex_1()
                     .min_h_0()
                     .mr(self.paper_margin_right())
-                    .mb(theme::paper_gap())
-                    .rounded(theme::r_paper())
-                    .bg(theme::paper())
-                    .shadow(theme::elev_2())
+                    .mb(theme::win10_row_inset())
+                    .rounded(theme::win10_browse_radius())
+                    .bg(theme::win10_list_surface())
                     .children(backdrop_layer())
                     // Split view: the active side's paper is faintly tinted too, under its rows,
                     // beside its accent edge (D779).
@@ -589,9 +588,8 @@ impl Explorer {
                 .relative()
                 .size_full()
                 .flex()
-                .rounded(theme::r_paper())
-                .bg(theme::paper())
-                .shadow(theme::elev_2())
+                .rounded(theme::win10_browse_radius())
+                .bg(theme::win10_list_surface())
                 .children(contents)
                 .child(self.preview_resize_handle(true, cx))
                 // Drops land in the folder of the side it shows.

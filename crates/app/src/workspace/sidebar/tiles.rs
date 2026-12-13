@@ -260,7 +260,7 @@ impl Sidebar {
             .items_center()
             .justify_center()
             .gap(if large { theme::s_4() } else { theme::s_2() })
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .cursor_pointer()
             .text_size(theme::fs_12())
             .when(here, |d| {
@@ -273,8 +273,8 @@ impl Sidebar {
             })
             // No background by default (six gray tiles look heavy), only on hover. The current location gets the paper surface.
             .when(!here, |d| {
-                d.text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
+                d.text_color(theme::win10_text_muted())
+                    .hover(|s| s.bg(theme::win10_hover()).text_color(theme::win10_text()))
             })
             .child(glyph)
             .child(name)

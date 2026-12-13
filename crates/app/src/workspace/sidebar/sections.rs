@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent,
-    SharedString, Stateful, div, prelude::*, px, svg,
+    SharedString, Stateful, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -90,8 +90,11 @@ impl Sidebar {
             .relative()
             .flex()
             .flex_none()
+            .h(theme::win10_side_header_h())
             .items_center()
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
+            .bg(theme::win10_side_header())
+            .text_color(theme::win10_text())
             .cursor_pointer()
             // The chevron follows the title, so the heading's buttons keep the right edge and
             // line up across sections whether or not the chevron shows.
@@ -167,46 +170,34 @@ impl Sidebar {
 /// density. `id` names the icon's debug selector (`{id}-icon`).
 pub(super) fn section_label(
     id: &'static str,
-    icon: Icon,
+    _icon: Icon,
     text: impl Into<SharedString>,
 ) -> impl IntoElement {
+    let _ = id;
     let text: SharedString = text.into();
     div()
         .flex_none()
-        .h(theme::h_row_side())
+        .h(theme::win10_side_header_h())
         .flex()
         .items_center()
-        .gap(theme::s_8())
         .px(theme::s_8())
-        // Section heading (like Files): item size, semibold and full ink, so the groups read as
-        // headings rather than captions; the weight alone sets them apart from the items. The
-        // icon is plain and muted, so it marks the group without competing with the colored
-        // place icons of the rows.
-        .text_size(theme::fs_14())
+        // Windows 10's navigation groups are compact gray bands with plain dark text, not a
+        // colored icon and a large Files-style heading.
+        .text_size(theme::fs_13())
         .font_weight(theme::FW_STRONG)
-        .text_color(theme::text())
-        .child(
-            svg()
-                .debug_selector(move || format!("{id}-icon"))
-                .path(icon.path())
-                .flex_none()
-                .size(theme::icon())
-                .text_color(theme::text_muted()),
-        )
+        .text_color(theme::win10_text())
         .child(text)
 }
 
 /// The hairline that sets a section apart from what is above it. Not part of the heading, so
 /// it takes no clicks and the keyboard cursor's outline stays on the heading's row.
 pub(super) fn section_rule(id: &'static str) -> AnyElement {
+    // Windows 10 separates navigation groups with space and the gray heading band, not a
+    // hairline across the pane.
     div()
         .debug_selector(move || format!("{id}-rule"))
         .flex_none()
-        .h(theme::side_rule_h())
-        .px(theme::s_8())
-        .flex()
-        .items_center()
-        .child(div().w_full().h(px(1.)).bg(theme::line()))
+        .h(theme::s_4())
         .into_any_element()
 }
 

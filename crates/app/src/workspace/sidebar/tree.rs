@@ -384,16 +384,16 @@ impl Sidebar {
                 .gap(theme::s_4())
                 .pl(indent + theme::s_4())
                 .pr(theme::s_8())
-                .rounded(theme::r_8())
+                .rounded(theme::win10_browse_radius())
                 .cursor_pointer()
-                // Current location: neutral wash, drawn by the row once its highlight has
+                // Current location: Windows 10's soft blue, drawn by the row once its highlight has
                 // travelled here (#605).
                 .when(here, |d| {
                     let glide = &self.places_glide;
-                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                    d.when(!glide.moving(), |d| d.bg(theme::win10_selection(true)))
                         .child(glide.mark(row_look()))
                 })
-                .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
+                .when(!here, |d| d.hover(|s| s.bg(theme::win10_hover())))
                 .child(Self::tree_chevron(
                     Rc::clone(&shared),
                     depth,
@@ -403,10 +403,21 @@ impl Sidebar {
                     cue,
                     cx,
                 ))
-                .child(match icon {
-                    Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
-                    None => kind_icon(FileKind::Folder, theme::icon()),
-                })
+                // Windows' own icon for the place, as File Explorer's navigation pane draws it: a
+                // folder's folder, a drive's disk. The theme's until it arrives, and for places
+                // Windows has none for (network and other non-local ones).
+                .child(self.place_icon_visual(
+                    path,
+                    theme::icon(),
+                    true,
+                    || match icon {
+                        Some(icon) => {
+                            crate::assets::tinted(icon, theme::icon(), theme::text_muted())
+                        }
+                        None => kind_icon(FileKind::Folder, theme::icon()),
+                    },
+                    cx,
+                ))
                 .child(match renaming {
                     Some(input) => crate::place_names::rename_box(input),
                     None => tree_label(label, space).into_any_element(),
@@ -1303,9 +1314,9 @@ fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
 /// How the current folder's row looks in the tree: the neutral selection.
 fn row_look() -> crate::motion::Look {
     crate::motion::Look {
-        fill: theme::selection(),
+        fill: theme::win10_selection(true),
         line: None,
-        radius: theme::r_8(),
+        radius: theme::win10_browse_radius(),
     }
 }
 

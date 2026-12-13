@@ -58,7 +58,7 @@ pub(in crate::explorer) fn row_wash(
     focused: bool,
     drop_ok: Option<Rc<Cell<bool>>>,
 ) -> gpui::Div {
-    let inset = theme::row_wash_inset();
+    let inset = theme::win10_row_inset();
     div()
         .debug_selector(move || format!("row-wash-{ix}"))
         .absolute()
@@ -66,16 +66,16 @@ pub(in crate::explorer) fn row_wash(
         .right_0()
         .top(inset)
         .bottom(inset)
-        .rounded(theme::r_row())
+        .rounded(theme::win10_browse_radius())
         .border_1()
         .border_color(if is_cursor && focused {
-            theme::signal_line()
+            theme::win10_accent()
         } else {
             theme::clear()
         })
-        .when(is_selected, |d| d.bg(theme::list_selection(focused)))
+        .when(is_selected, |d| d.bg(theme::win10_selection(focused)))
         .when(!is_selected, |d| {
-            d.group_hover(group.clone(), |s| s.bg(theme::wash()))
+            d.group_hover(group.clone(), |s| s.bg(theme::win10_hover()))
         })
         .when_some(drop_ok, |d, drop_ok| {
             told_highlight(d, group.clone(), drop_ok)
@@ -88,15 +88,19 @@ pub(in crate::explorer) fn row_wash(
 /// tells copies apart, so each one flashes anew.
 pub(in crate::explorer) fn copy_flash(serial: u64, tile: bool) -> impl IntoElement {
     use gpui::AnimationExt as _;
-    let inset = theme::row_wash_inset();
+    let inset = theme::win10_row_inset();
     div()
         .debug_selector(|| "copy-flash".to_owned())
         .absolute()
         .left_0()
         .right_0()
-        .when(tile, |d| d.top_0().bottom_0().rounded(theme::r_8()))
+        .when(tile, |d| {
+            d.top_0().bottom_0().rounded(theme::win10_browse_radius())
+        })
         .when(!tile, |d| {
-            d.top(inset).bottom(inset).rounded(theme::r_row())
+            d.top(inset)
+                .bottom(inset)
+                .rounded(theme::win10_browse_radius())
         })
         .with_animation(
             ("copy-flash", usize::try_from(serial).unwrap_or(0)),
@@ -464,56 +468,17 @@ fn plain_visual(
         // System icons are squares asked for at the size they are drawn at (the icon size on a
         // display scaled by `scale`) and keep icon size; thumbnails are decoded bigger and fill
         // the image area, and so does a photo's preview standing in for one, however small.
-        let size = if is_system_icon_image(image.size(0).width.0, icon_size, scale)
-            && !crate::media::is_preview(&image)
-        {
-            icon_size
-        } else {
-            image_size
-        };
+        let system = is_system_icon_image(image.size(0).width.0, icon_size, scale)
+            && !crate::media::is_preview(&image);
+        let size = if system { icon_size } else { image_size };
         return img(image)
             .size(size)
             .flex_none()
-            .rounded(theme::r_4())
+            .when(!system, |d| d.rounded(theme::r_4()))
             .object_fit(ObjectFit::Contain)
             .into_any_element();
     }
     kind_icon(file_kind(entry), icon_size)
-}
-
-/// A folder holding pictures in the icons view (#324): the large folder icon with its pictures,
-/// two small prints on a transparent square (`pictures`, made by the media cache), between the
-/// folder's back and its front flap, so they look tucked into it. They replace the sheet of paper
-/// the plain large folder shows.
-pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> AnyElement {
-    let layer = |icon: Icon, color: gpui::Rgba| {
-        svg()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size(size)
-            .path(icon.path())
-            .text_color(color)
-    };
-    let (deep, _, lip) = theme::folder_depth_colors();
-    let (_, front) = theme::folder_colors();
-    div()
-        .debug_selector(|| "folder-pictures".to_owned())
-        .relative()
-        .size(size)
-        .flex_none()
-        .child(layer(Icon::FolderLgBack, deep))
-        .child(
-            img(pictures)
-                .absolute()
-                .top_0()
-                .left_0()
-                .size(size)
-                .object_fit(ObjectFit::Contain),
-        )
-        .child(layer(Icon::FolderLgFront, front))
-        .child(layer(Icon::FolderLgLip, lip))
-        .into_any_element()
 }
 
 /// Layered kind icon: folders are two amber layers, files are white paper, outline and a colored
@@ -620,9 +585,9 @@ pub(in crate::explorer) fn size_cell(
         .flex()
         .justify_end()
         .text_color(if subtle {
-            theme::text_subtle()
+            theme::win10_text_subtle()
         } else {
-            theme::text_muted()
+            theme::win10_text_muted()
         })
         .child(text)
 }
@@ -652,7 +617,7 @@ pub(crate) fn date_cell(text: SharedString, width: Pixels) -> gpui::Div {
         // A narrow column cuts the text; it never draws over the next one.
         .truncate()
         .text_size(theme::fs_12())
-        .text_color(theme::text_muted())
+        .text_color(theme::win10_text_muted())
         .child(text)
 }
 

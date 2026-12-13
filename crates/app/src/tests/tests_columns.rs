@@ -28,7 +28,7 @@ fn apply_prefs(cx: &mut VisualTestContext) {
 fn header_x(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (Pixels, Pixels) {
     let columns = view.update(cx, |v, _| v.header_columns_for_test());
     let bounds = view.update(cx, |v, _| v.list_bounds_for_test());
-    let y = bounds.top() - crate::theme::h_header() / 2.;
+    let y = bounds.top() - crate::theme::win10_h_header() / 2.;
     columns.iter().find(|(c, _, _)| *c == col).map_or_else(
         || panic!("{col:?} not in the header: {columns:?}"),
         |&(_, left, width)| (left + width / 2., y),
@@ -39,7 +39,7 @@ fn header_x(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (P
 fn divider_x(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (Pixels, Pixels) {
     let columns = view.update(cx, |v, _| v.header_columns_for_test());
     let bounds = view.update(cx, |v, _| v.list_bounds_for_test());
-    let y = bounds.top() - crate::theme::h_header() / 2.;
+    let y = bounds.top() - crate::theme::win10_h_header() / 2.;
     columns.iter().find(|(c, _, _)| *c == col).map_or_else(
         || panic!("{col:?} not in the header: {columns:?}"),
         |&(_, left, width)| (left + width + crate::theme::s_12() / 2., y),

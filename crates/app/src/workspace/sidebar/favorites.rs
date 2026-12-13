@@ -14,7 +14,9 @@ use rust_i18n::t;
 use super::pin_drag::start_pin_drag;
 use super::sections::{section_id, section_rule};
 use super::tiles::tile_icon_size;
-use super::{DraggedPin, FileDropTarget as _, Sidebar, SidebarAction, display_name, place_icon};
+use super::{
+    DraggedPin, FileDropTarget as _, RECYCLE_BIN, Sidebar, SidebarAction, display_name, place_icon,
+};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::{Role, Target as DropTarget};
@@ -417,10 +419,10 @@ impl Sidebar {
         crate::media::icon_source_px(f32::from(size), self.window_scale.get())
     }
 
-    /// The custom icons of the favorite folders that have one (#274), drawn `size` wide: asked of
-    /// the media cache each frame the tiles draw (so it keeps them), and `None` for the rest,
-    /// which keep their own icon. Only on local disks, where the list asks for folder icons too.
-    /// The collapsed sidebar's column asks for them too (#808).
+    /// The windows icon of each favorite folder, drawn `size` wide: asked of the media cache each
+    /// frame the tiles draw (so it keeps them), and `None` for the rest, which keep their theme
+    /// icon until it arrives. Only on local disks, where asking the shell about a place never
+    /// waits on the network. Windows draws a `desktop.ini` icon itself, so one key covers both.
     pub(in crate::workspace) fn favorite_icons(
         &self,
         favorites: &[(PathBuf, String, Icon)],
@@ -436,9 +438,8 @@ impl Sidebar {
             favorites
                 .iter()
                 .map(|(path, ..)| {
-                    // Drive roots have no desktop.ini of their own to show.
-                    (path.parent().is_some() && m.media_allowed(path))
-                        .then(|| crate::media::MediaKey::favorite_icon(path.clone(), px))
+                    m.media_allowed(path)
+                        .then(|| crate::media::MediaKey::shell_place(path, px))
                 })
                 .collect()
         });
@@ -452,7 +453,7 @@ impl Sidebar {
     }
 
     /// Pinned-list row for the Recycle Bin. Click opens it here (Ctrl: new tab; middle click: a new tab behind).
-    fn render_recycle_row(&self, _cx: &mut Context<Self>) -> AnyElement {
+    fn render_recycle_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.props.recycle_open;
         let menu = vec![
             (
@@ -486,21 +487,29 @@ impl Sidebar {
             .gap(theme::s_4())
             .pl(theme::s_4())
             .pr(theme::s_8())
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .cursor_pointer()
             // Shown in the active tab: marked like the current folder in the tree above.
             .relative()
-            .when(open, |d| d.bg(theme::selection()))
-            .when(!open, |d| d.hover(|s| s.bg(theme::wash())))
+            .when(open, |d| d.bg(theme::win10_selection(true)))
+            .when(!open, |d| d.hover(|s| s.bg(theme::win10_hover())))
             // Same width as a tree chevron, so the icon lines up with the folders above.
             .child(div().size(theme::s_20()).flex_none())
-            .child(
-                svg()
-                    .path(Icon::Trash.path())
-                    .size(theme::icon())
-                    .flex_none()
-                    .text_color(theme::text_muted()),
-            )
+            // Windows' own Recycle Bin icon, empty or full as the shell draws it.
+            .child(self.place_icon_visual(
+                Path::new(RECYCLE_BIN),
+                theme::icon(),
+                false,
+                || {
+                    svg()
+                        .path(Icon::Trash.path())
+                        .size(theme::icon())
+                        .flex_none()
+                        .text_color(theme::text_muted())
+                        .into_any_element()
+                },
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()

@@ -256,6 +256,22 @@ scaled!(h_ctx, 44.);
 // Column header row.
 scaled!(h_header, 30.);
 
+// Windows 10 browse-page metrics. Kept separate from the app-wide tokens so only the file
+// browsing surface adopts the flatter, denser Explorer look; menus, dialogs and other pages keep
+// Arke's own spacing.
+scaled!(win10_h_header, 24.);
+scaled!(win10_h_row, 24.);
+// Height of a navigation pane's group heading ("Quick access", "This PC"): a compact gray band.
+scaled!(win10_side_header_h, 24.);
+/// Square corners: Windows 10 Explorer draws its panes and rows as rectangles.
+pub fn win10_browse_radius() -> Pixels {
+    px(0.)
+}
+/// A selection or hover fill reaches the row's edges, without the inset of rounded rows.
+pub fn win10_row_inset() -> Pixels {
+    px(0.)
+}
+
 // Sidebar width, including the left margin.
 pub(crate) const SIDEBAR_W_BASE: f32 = 248.;
 pub(crate) const SIDEBAR_MIN: f32 = 180.;
@@ -1634,6 +1650,60 @@ pub fn text_selection() -> Rgba {
 pub fn on_signal() -> Rgba {
     accent(1).unwrap_or_else(|| p().on_signal)
 }
+
+// --- Windows 10 browse look ---
+//
+// These are deliberately not the app's semantic colors: the user asked for the browsing surface
+// to follow Windows 10 Explorer, while the rest of Arke keeps its own palette. Every value still
+// follows light/dark so a dark setting doesn't end up with a white file list.
+
+/// File list and preview sheet: white in Windows 10's light theme, charcoal in its dark one.
+pub fn win10_list_surface() -> Rgba {
+    hex(if is_dark() { 0x1f1f1f } else { 0xffffff })
+}
+/// Navigation pane, column header, preview and status bar: one step darker than the list in
+/// light mode, one step lighter in dark mode.
+pub fn win10_pane_surface() -> Rgba {
+    hex(if is_dark() { 0x252525 } else { 0xf7f7f7 })
+}
+/// Gray band behind a navigation pane's group heading.
+pub fn win10_side_header() -> Rgba {
+    hex(if is_dark() { 0x333333 } else { 0xe6e6e6 })
+}
+/// Hairline dividers between the panes, columns and header.
+pub fn win10_line() -> Rgba {
+    hex(if is_dark() { 0x3f3f3f } else { 0xdcdcdc })
+}
+/// Primary text in the browse area.
+pub fn win10_text() -> Rgba {
+    hex(if is_dark() { 0xf2f2f2 } else { 0x1b1b1b })
+}
+/// Dates, sizes, types and column labels.
+pub fn win10_text_muted() -> Rgba {
+    hex(if is_dark() { 0xc8c8c8 } else { 0x595959 })
+}
+/// Still-computing folder sizes and other fields that are intentionally dimmed.
+pub fn win10_text_subtle() -> Rgba {
+    hex(if is_dark() { 0x8f8f8f } else { 0x808080 })
+}
+/// Windows 10's blue, used only by the browse area's selected and focused marks.
+pub fn win10_accent() -> Rgba {
+    hex(0x0078d4)
+}
+/// Row and navigation selection. The unfocused fill is intentionally softer than the focused one.
+pub fn win10_selection(focused: bool) -> Rgba {
+    match (focused, is_dark()) {
+        (true, false) => hex(0x99ccff),
+        (false, false) => hex(0xd9eaf7),
+        (true, true) => hex(0x094771),
+        (false, true) => hex(0x2f3f4d),
+    }
+}
+/// Pointer hover in a list or navigation row.
+pub fn win10_hover() -> Rgba {
+    hex(if is_dark() { 0x2a3d50 } else { 0xe5f3ff })
+}
+
 /// Only for destructive actions and errors, always paired with an icon.
 pub fn danger() -> Rgba {
     p().danger

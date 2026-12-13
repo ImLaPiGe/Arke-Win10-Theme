@@ -211,7 +211,7 @@ impl Explorer {
             // row, so it scrolls with the columns like the rows' own washes do; the minimum width
             // keeps it running to the pane's right edge while everything fits.
             .border_b_1()
-            .border_color(theme::line())
+            .border_color(theme::win10_line())
             .min_w(self.measured.pane_width);
         let row = if self.search.mode {
             // Search results start in relevance order; a click on a header sorts them.
@@ -273,15 +273,16 @@ impl Explorer {
             .debug_selector(|| "details-header-box".to_owned())
             .flex()
             .flex_none()
-            .h(theme::h_header())
+            .h(theme::win10_h_header())
             // Clipped where the rows are, at the list's left edge and 8 px short of its right one,
             // so the columns slide into the inset together with the rows; they start at the
             // inset when not scrolled.
             .pl(theme::list_inset())
             .mr(theme::s_8())
             .overflow_hidden()
+            .bg(theme::win10_pane_surface())
             .text_size(theme::fs_12())
-            .text_color(theme::text_muted())
+            .text_color(theme::win10_text_muted())
             // Moved with the list when it scrolls sideways (see `SideScroll`).
             .child(SideScroll {
                 child: row.into_any_element(),
@@ -355,7 +356,8 @@ impl Explorer {
             .items_center()
             .gap(theme::s_4())
             .when(active.is_some(), |d| {
-                d.text_color(theme::text()).font_weight(theme::FW_STRONG)
+                d.text_color(theme::win10_text())
+                    .font_weight(theme::FW_STRONG)
             })
             .child(div().min_w_0().truncate().child(label))
             .children(active.map(|s| {
@@ -364,7 +366,7 @@ impl Explorer {
                     .path(Icon::ChevronRight.path())
                     .size(theme::icon_sm())
                     .flex_none()
-                    .text_color(theme::text_muted())
+                    .text_color(theme::win10_text_muted())
                     .with_transformation(gpui::Transformation::rotate(gpui::radians(
                         if s.ascending {
                             -std::f32::consts::FRAC_PI_2
@@ -374,7 +376,7 @@ impl Explorer {
                     )))
             }))
             .cursor_pointer()
-            .hover(|s| s.text_color(theme::text()))
+            .hover(|s| s.text_color(theme::win10_text()))
             .tooltip_below(t!("col.sort_hint").into_owned())
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.click_search_header(column, cx);
@@ -393,7 +395,7 @@ impl Explorer {
                 .path(Icon::ChevronRight.path())
                 .size(theme::icon_sm())
                 .flex_none()
-                .text_color(theme::text_muted())
+                .text_color(theme::win10_text_muted())
                 .with_transformation(gpui::Transformation::rotate(gpui::radians(if ascending {
                     -std::f32::consts::FRAC_PI_2
                 } else {
@@ -404,7 +406,7 @@ impl Explorer {
             div()
                 .flex_none()
                 .text_size(theme::fs_11())
-                .text_color(theme::text_subtle())
+                .text_color(theme::win10_text_muted())
                 .child((ix + 1).to_string())
         });
         let label: SharedString = col.label().into_owned().into();
@@ -416,14 +418,14 @@ impl Explorer {
             .h_full()
             .items_center()
             .gap(theme::s_4())
-            .when(key.is_some(), |d| d.text_color(theme::text()))
+            .when(key.is_some(), |d| d.text_color(theme::win10_text()))
             .when(primary, |d| d.font_weight(theme::FW_STRONG))
             .child(div().min_w_0().truncate().child(label.clone()))
             .children(arrow)
             .children(place)
             .when_some(sort_column, |d, column| {
                 d.cursor_pointer()
-                    .hover(|s| s.text_color(theme::text()))
+                    .hover(|s| s.text_color(theme::win10_text()))
                     .tooltip_below(t!("col.sort_hint").into_owned())
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         let sort = if e.modifiers().shift {
@@ -919,7 +921,7 @@ fn text_div(col: Col, text: impl Into<SharedString>) -> gpui::Div {
         .flex_none()
         .truncate()
         .text_size(theme::fs_12())
-        .text_color(theme::text_muted())
+        .text_color(theme::win10_text_muted())
         .child(text.into())
 }
 
@@ -982,7 +984,7 @@ impl Explorer {
             .w(px(1.))
             .h(crate::theme::scaled_px(14.))
             .my_auto()
-            .bg(theme::line());
+            .bg(theme::win10_line());
         let dragging = self.details.drag.is_some_and(|d| d.0 == col);
         Splitter::new(("col-resize", col as usize), gpui::CursorStyle::ResizeLeftRight)
             .look(Look::Subtle)

@@ -1612,7 +1612,10 @@ impl Render for PreviewPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
         let frame = preview_frame(self.props.width).when(self.props.bordered, |frame| {
-            frame.border_l_1().border_color(theme::line())
+            frame
+                .border_l_1()
+                .border_color(theme::win10_line())
+                .bg(theme::win10_pane_surface())
         });
         self.preview_column(frame, cx)
     }
@@ -1628,6 +1631,7 @@ pub(in crate::explorer) fn preview_frame(width: Pixels) -> gpui::Div {
         .flex_col()
         .gap(theme::s_12())
         .p(theme::s_16())
+        .bg(theme::win10_pane_surface())
 }
 
 /// Width of the label column in the preview pane's Info list: the icon and the longest of

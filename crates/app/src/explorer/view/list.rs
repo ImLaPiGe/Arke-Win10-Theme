@@ -26,9 +26,9 @@ use super::super::{
 };
 use super::accept_drops_into;
 use super::cells::{
-    KnownHere, NamePress, cloud_badge, copy_flash, date_cell, entry_visual, folder_with_pictures,
-    hit_location, kind_icon, listed_visual, lists_shares, location_box, name_cell, names_in,
-    rename_box_h, row_wash, size_cell, video_badge,
+    KnownHere, NamePress, cloud_badge, copy_flash, date_cell, entry_visual, hit_location,
+    kind_icon, listed_visual, lists_shares, location_box, name_cell, names_in, rename_box_h,
+    row_wash, size_cell, video_badge,
 };
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -311,15 +311,15 @@ impl Explorer {
             }),
         };
         Self::item_events(ix, place, cx)
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .border_1()
             .border_color(if is_cursor && focused {
-                theme::signal_line()
+                theme::win10_accent()
             } else {
                 theme::clear()
             })
-            .when(is_selected, |d| d.bg(theme::list_selection(focused)))
-            .when(!is_selected, |d| d.hover(|s| s.bg(theme::wash())))
+            .when(is_selected, |d| d.bg(theme::win10_selection(focused)))
+            .when(!is_selected, |d| d.hover(|s| s.bg(theme::win10_hover())))
     }
 
     /// The tab whose list runs the drops on this list's places, and their countdowns.
@@ -521,9 +521,9 @@ impl Explorer {
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
                     .text_color(if entry.is_hidden() {
-                        theme::text_subtle()
+                        theme::win10_text_muted()
                     } else {
-                        theme::text()
+                        theme::win10_text()
                     })
                     // Cut items pending paste are drawn semi-transparent, like Explorer.
                     .when(is_cut, |d| d.opacity(0.5))
@@ -585,15 +585,11 @@ impl Explorer {
         // Elsewhere (network shares) only type icons: they read no file.
         let allowed = self.media_ok(&dir, cx);
         let thumb_px = (thumbnails && self.display.show_thumbnails).then(|| self.thumbnail_px());
-        // A folder shows the pictures it holds (#324) in the icons view from medium icons up, with
-        // thumbnails on, and only on local disks: it reads the folder, which a network share or a
-        // cloud folder must not be made to do for every subfolder shown.
-        let folder_px = thumb_px
-            .filter(|_| self.icons.size >= crate::explorer::IconSize::MEDIUM)
-            .filter(|_| self.media_is_local(&dir, cx));
-        // Known folders (Desktop, Downloads...) show their own icon instead (#915). Those found by
-        // their desktop.ini are marked folders, which show none anyway.
-        let known = folder_px.map(|_| KnownHere::new(&dir, &self.places));
+        // Win10 browse look: folder icons come straight from Windows, not from Arke's folder
+        // artwork with pictures tucked into it. Skipping the folder-picture keys also keeps a
+        // folder from being read just to decorate its icon.
+        let folder_px: Option<u32> = None;
+        let known: Option<KnownHere> = None;
         // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels.
         let icon_px = crate::media::icon_source_px(
             f32::from(if thumbnails {
@@ -854,27 +850,15 @@ impl Explorer {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(match image {
-                                        // A plain folder only gets an image for its pictures
-                                        // (a custom icon makes it another kind of folder, and a
-                                        // known folder shows its own icon, #915).
-                                        Some(pictures)
-                                            if !shares
-                                                && known.is_none()
-                                                && MediaKey::shows_pictures(entry) =>
-                                        {
-                                            folder_with_pictures(pictures, tile.icon)
-                                        }
-                                        image => listed_visual(
-                                            shares,
-                                            entry,
-                                            known,
-                                            image,
-                                            tile.image,
-                                            tile.icon,
-                                            self.measured.ui_scale,
-                                        ),
-                                    })
+                                    .child(listed_visual(
+                                        shares,
+                                        entry,
+                                        known,
+                                        image,
+                                        tile.image,
+                                        tile.icon,
+                                        self.measured.ui_scale,
+                                    ))
                                     .children(play),
                             )
                             .child(label)
@@ -1492,7 +1476,7 @@ impl Explorer {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .pb(theme::s_8())
+            .pb(theme::win10_row_inset())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {

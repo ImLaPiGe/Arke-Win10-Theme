@@ -546,9 +546,9 @@ impl Workspace {
         let keys: Vec<(PathBuf, MediaKey)> = media.update(cx, |m, _| {
             favorites
                 .iter()
-                // Drive roots have no desktop.ini of their own to show.
-                .filter(|(path, ..)| path.parent().is_some() && m.media_allowed(path))
-                .map(|(path, ..)| (path.clone(), MediaKey::favorite_icon(path.clone(), px)))
+                // Windows' own icon for each favorite, as the sidebar's tiles draw it.
+                .filter(|(path, ..)| m.media_allowed(path))
+                .map(|(path, ..)| (path.clone(), MediaKey::shell_place(path, px)))
                 .collect()
         });
         let workspace = cx.entity_id();

@@ -776,6 +776,9 @@ pub(super) fn location_name(loc: &arke_core::Location) -> String {
     }
 }
 
+/// Shell parsing name of the Recycle Bin: Windows draws its own icon for it, in the shell's colors.
+pub(super) const RECYCLE_BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
+
 /// Icon for known folders and drives, shared by the sidebar and Ctrl+T.
 pub(crate) const fn place_icon(kind: PlaceKind) -> Icon {
     match kind {
@@ -954,6 +957,51 @@ impl Workspace {
 /// The sidebar draws itself: the places, the tabs, the rows above and below them. What it does
 /// to the window's tabs and panes goes through [`Sidebar::on_window`].
 impl Sidebar {
+    /// Windows' icon for a place of the navigation pane, drawn `size` wide, or `None` until it
+    /// arrives (the row keeps its theme icon meanwhile). `name` is the place's shell parsing name:
+    /// a folder's path, a drive root, or a special folder's `::{CLSID}` — the Recycle Bin, This PC,
+    /// Network. `local` asks only on local disks, so a network place never waits on the network.
+    pub(super) fn shell_place_icon(
+        &self,
+        name: &Path,
+        size: Pixels,
+        local: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        let view = self.props.view.clone()?;
+        let media = view.read(cx).media.clone();
+        if local && !media.update(cx, |m, _| m.media_allowed(name)) {
+            return None;
+        }
+        // Asked at the size it is drawn at, by the window's scale: a system icon drawn from a
+        // bigger bitmap loses its one-pixel lines.
+        let px = crate::media::icon_source_px(f32::from(size), self.window_scale.get());
+        let key = crate::media::MediaKey::shell_place(name, px);
+        let workspace = self.workspace.entity_id();
+        media.update(cx, |m, cx| m.want(workspace, vec![key.clone()], cx));
+        media.read(cx).get(&key)
+    }
+
+    /// A place's icon element for a sidebar row: Windows' own, drawn `size` wide, and `fallback`
+    /// (the theme's) until it arrives or where Windows has none.
+    pub(super) fn place_icon_visual(
+        &self,
+        name: &Path,
+        size: Pixels,
+        local: bool,
+        fallback: impl FnOnce() -> AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(image) = self.shell_place_icon(name, size, local, cx) {
+            return gpui::img(image)
+                .size(size)
+                .flex_none()
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element();
+        }
+        fallback()
+    }
+
     /// The folder the sidebar marks as the current location: none while a page (Home,
     /// Settings...) covers the active tab, as the folder under it isn't where the user is (#98).
     pub(super) fn here(&self, cx: &App) -> Option<PathBuf> {
@@ -1064,21 +1112,21 @@ fn here_layer() -> AnyElement {
         .top_0()
         .left_0()
         .size_full()
-        .rounded(theme::r_8())
-        .bg(theme::here_fill())
+        .rounded(theme::win10_browse_radius())
+        .bg(theme::win10_selection(true))
         // The outline goes inside: a shadow outside is cut off where a tile or a row touches the
         // edge of the scrolling sidebar (#220).
         .border_1()
-        .border_color(theme::line())
+        .border_color(theme::clear())
         .into_any_element()
 }
 
 /// How [`here_layer`] looks, for its highlight travelling between tiles and tabs.
 fn here_look() -> crate::motion::Look {
     crate::motion::Look {
-        fill: theme::here_fill(),
-        line: Some(theme::line()),
-        radius: theme::r_8(),
+        fill: theme::win10_selection(true),
+        line: None,
+        radius: theme::win10_browse_radius(),
     }
 }
 

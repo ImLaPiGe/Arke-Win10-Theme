@@ -117,8 +117,9 @@ impl Explorer {
                 .pl(theme::list_inset() + super::layout::row_pad_l())
                 .pr(theme::s_16())
                 .overflow_hidden()
+                .bg(theme::win10_pane_surface())
                 .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
+                .text_color(theme::win10_text_muted())
                 .when(!info.is_empty(), |d| {
                     d.child(
                         div()
