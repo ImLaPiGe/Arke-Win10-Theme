@@ -797,14 +797,17 @@ fn list_rows_slide_to_make_room(cx: &mut TestAppContext) {
     );
     assert_eq!(from(&ws, cx, None), None, "the Recycle Bin stays put");
 
-    // Up onto the tiles: the rows under its gap close up, sliding.
+    // Up onto the tiles: the rows under its gap close up. Favorites are one to a row now, so
+    // taking b up adds a tile row above while the list loses one: the Recycle Bin stays put.
     let tile = bounds(cx, "tile-slot-0");
     cx.simulate_mouse_move(tile.center(), Some(MouseButton::Left), Modifiers::none());
     refresh(cx);
     assert_eq!(current(cx).pinned, vec![p("c"), p("d")]);
+    // The tile row and the pinned row are the same height: the bin ends where it was, give or
+    // take the two pixels between their row pitches.
     assert!(
-        close(from(&ws, cx, None), pitch),
-        "the Recycle Bin closes up"
+        from(&ws, cx, None).is_none_or(|dy| dy.abs() < 4.),
+        "the Recycle Bin stays put"
     );
     cx.simulate_mouse_up(tile.center(), MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
@@ -1050,7 +1053,9 @@ fn a_pin_drag_let_go_elsewhere_in_the_sidebar_leaves_nothing_behind(cx: &mut Tes
         Modifiers::none(),
     );
     refresh(cx);
-    assert!(drawn(cx, "tile-add-favorite"));
+    // With one favorite to a row, the list drag first shows the tiles' wash: a slot of its own
+    // would push the rows under the pointer down. The wash invites the same drop.
+    assert!(drawn(cx, "tiles-invite"));
     cx.simulate_mouse_up(row.center(), MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
 }

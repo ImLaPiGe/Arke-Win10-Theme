@@ -633,7 +633,7 @@ impl Workspace {
         ws: gpui::WeakEntity<Self>,
     ) -> DropPlace {
         let (list, edges, area) = if tile {
-            (pindrop::TILES, Edges::LeftRight, PinArea::Tiles)
+            (pindrop::TILES, Edges::TopBottom, PinArea::Tiles)
         } else {
             (pindrop::LIST, Edges::TopBottom, PinArea::List)
         };

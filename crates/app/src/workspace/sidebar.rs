@@ -193,11 +193,10 @@ fn row(label: std::borrow::Cow<'_, str>, action: SidebarAction) -> SidebarRow {
     (label.into_owned().into(), action)
 }
 
-/// How a dragged tile looks in its slot, for its copy under the pointer.
+/// How a dragged favorite looks in its slot, for its copy under the pointer.
 #[derive(Clone, Copy)]
 struct TileLook {
     size: gpui::Size<Pixels>,
-    large: bool,
     /// It is the current location (its icon in the accent color).
     here: bool,
 }

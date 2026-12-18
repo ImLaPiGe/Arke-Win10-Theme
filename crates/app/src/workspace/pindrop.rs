@@ -363,10 +363,8 @@ impl Workspace {
             return;
         }
         let slot = if e.drag(cx).adds(self, cx) {
-            let (start, len, at) = match area {
-                PinArea::Tiles => (b.left(), b.size.width, pos.x),
-                PinArea::List => (b.top(), b.size.height, pos.y),
-            };
+            // Favorites are rows now, like the pinned list: both insert above or below.
+            let (start, len, at) = (b.top(), b.size.height, pos.y);
             zone(start.into(), len.into(), at.into(), ix)
         } else {
             None
