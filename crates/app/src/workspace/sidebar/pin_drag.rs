@@ -78,7 +78,9 @@ impl Render for PinPreview {
         let pin = &self.pin;
         // The favorite is a tile while over the tiles, a row elsewhere: its copy takes that shape
         // (#278 follow-up). A list entry over the tiles takes a tile cell's size.
-        let look = pin.look.or_else(|| cell.map(|size| TileLook { size, here: false }));
+        let look = pin
+            .look
+            .or_else(|| cell.map(|size| TileLook { size, here: false }));
         let lift = TILE_LIFT;
         // The row: as tall as a list row, as wide as its icon and name; taken as a tile, placed
         // with the pointer on its icon.
@@ -145,14 +147,12 @@ impl Render for PinPreview {
             .gap(theme::s_4() * lift)
             .text_size(theme::fs_12() * lift)
             .debug_selector(|| "tile-lifted".to_owned())
-            .child(crate::assets::tinted(pin.icon, theme::icon() * lift, icon_color))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(pin.label.clone()),
-            );
+            .child(crate::assets::tinted(
+                pin.icon,
+                theme::icon() * lift,
+                icon_color,
+            ))
+            .child(div().flex_1().min_w_0().truncate().child(pin.label.clone()));
         let row_face = div()
             .absolute()
             .top_0()
