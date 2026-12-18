@@ -23,7 +23,7 @@
 //! Empty still act on the whole bin, as their confirmations say.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -1469,8 +1469,6 @@ impl RecycleBin {
         let shell = Arc::clone(&self.shell);
         let owner = self.owner;
         let count = items.len();
-        // Where each item was deleted from, to tell which of them a failed purge still holds.
-        let origins: Vec<PathBuf> = items.iter().map(|i| i.from.join(&i.name)).collect();
         let (center_job, progress) = if job == Job::Purge {
             let subject = items.first().map(|item| (item.name.clone(), count));
             let (id, progress) = OpCenter::begin(cx, PURGE_VERB, subject);
@@ -1482,28 +1480,31 @@ impl RecycleBin {
         cx.notify();
         let (tx, rx) = flume::bounded(1);
         spawn_thread("recycle-op", move || {
+            // Where each item was deleted from, to tell which of them a failed purge still holds.
+            let origins: Vec<PathBuf> = items.iter().map(|i| i.from.join(&i.name)).collect();
             let result = match (job, &to) {
                 (Job::Restore, Some(dest)) => shell.recycle_restore_to(&items, dest, owner),
                 (Job::Restore, None) => shell.recycle_restore(&items, owner),
                 (Job::Purge, _) => shell.recycle_purge(&items, &progress),
             };
-            let _ = tx.send(result);
-        });
-        cx.spawn(async move |this, cx| {
-            let result = rx.recv_async().await;
-            // Cancelled after some items failed or with one half deleted: both are said.
-            let stopped = matches!(result, Ok(Err(ShellError::Stopped { .. })));
-            // Some items deleted and some not: both counts are said (#899).
+            // Some items deleted and some not: both counts are said (#899). Counted here and not
+            // on the window thread: with a big bin and many failures it is not instant.
             let tally = match &result {
-                Ok(Err(ShellError::Items { failed })) if job == Job::Purge => {
+                Err(ShellError::Items { failed }) if job == Job::Purge => {
                     Some(purge_tally(&origins, failed))
                 }
                 _ => None,
             };
-            let result = match result {
-                Ok(result) => result.map_err(|e| e.to_string()),
+            let _ = tx.send((result, tally));
+        });
+        cx.spawn(async move |this, cx| {
+            let received = rx.recv_async().await;
+            // Cancelled after some items failed or with one half deleted: both are said.
+            let stopped = matches!(&received, Ok((Err(ShellError::Stopped { .. }), _)));
+            let (result, tally) = match received {
+                Ok((result, tally)) => (result.map_err(|e| e.to_string()), tally),
                 // The thread died without an answer.
-                Err(_) => Err(t!("ops.crashed").into_owned()),
+                Err(_) => (Err(t!("ops.crashed").into_owned()), None),
             };
             // Recorded even if the page was closed meanwhile.
             cx.update(|cx| {
@@ -1573,15 +1574,45 @@ impl RecycleBin {
 /// How a permanent delete of `origins` (each item's original path) ended when some items failed:
 /// the items that went, and the items with at least one failure at or inside their path. A folder
 /// that failed on one file inside counts once.
+///
+/// Each path is keyed once ([`arke_core::path::key`]), and a failure's key is matched against the
+/// keys of the folders above it instead of against every origin: comparing every origin with
+/// every failure keyed both paths each time, which on a big bin with many failures froze the
+/// window for minutes.
 fn purge_tally(origins: &[PathBuf], failed: &[ItemFailure]) -> (usize, usize) {
-    let held = origins
+    let keys: Vec<String> = origins
         .iter()
-        .filter(|origin| {
-            failed
-                .iter()
-                .any(|f| arke_core::path::is_within(&f.path, origin))
-        })
-        .count();
+        .map(|origin| arke_core::path::key(origin))
+        .collect();
+    let mut by_key: HashMap<&str, Vec<usize>> = HashMap::with_capacity(keys.len());
+    for (ix, key) in keys.iter().enumerate() {
+        if !key.is_empty() {
+            by_key.entry(key.as_str()).or_default().push(ix);
+        }
+    }
+    let mut held = vec![false; keys.len()];
+    for failure in failed {
+        let key = arke_core::path::key(&failure.path);
+        // The path itself, then every folder above it, cut before and after each separator: a
+        // root key keeps its trailing separator (`c:\`), the rest have none.
+        let mut candidates: Vec<&str> = vec![key.as_str()];
+        for (i, byte) in key.bytes().enumerate() {
+            if byte == b'\\' || byte == b'/' {
+                if i > 0 {
+                    candidates.push(&key[..i]);
+                }
+                candidates.push(&key[..=i]);
+            }
+        }
+        for candidate in candidates {
+            if let Some(indices) = by_key.get(candidate) {
+                for &ix in indices {
+                    held[ix] = true;
+                }
+            }
+        }
+    }
+    let held = held.iter().filter(|&&it| it).count();
     (origins.len() - held, held)
 }
 
@@ -2586,6 +2617,47 @@ mod tests {
         ];
         assert_eq!(purge_tally(&origins, &failed), (2, 2));
         assert_eq!(purge_tally(&origins, &[]), (4, 0));
+    }
+
+    /// The keyed tally agrees with comparing every origin with every failure: names that differ
+    /// in case, a forward slash, a folder, a file itself, and the drive root above them all.
+    #[test]
+    fn the_purge_tally_matches_the_plain_comparison() {
+        let origins: Vec<PathBuf> = [
+            r"C:\o\a.txt",
+            r"C:\O\Dir",
+            r"C:\o\deep\one\two",
+            r"C:\o\a2.txt",
+            r"C:\",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let failed: Vec<ItemFailure> = [
+            r"C:\o\dir\x.txt",
+            r"C:\o\deep/one/two/three/four.txt",
+            r"C:\o\a2.txt",
+            r"C:\$Recycle.Bin\x",
+        ]
+        .iter()
+        .map(|path| {
+            ItemFailure::new(
+                PathBuf::from(path),
+                arke_core::failure::FailReason::StillBusy,
+                String::new(),
+            )
+        })
+        .collect();
+        let held = origins
+            .iter()
+            .filter(|origin| {
+                failed
+                    .iter()
+                    .any(|failure| arke_core::path::is_within(&failure.path, origin))
+            })
+            .count();
+        assert_eq!(purge_tally(&origins, &failed), (origins.len() - held, held));
+        assert_eq!(purge_tally(&origins, &failed), (1, 4));
     }
 
     /// #660: the first batch goes at once, so the page shows it; then a few a second, and what
