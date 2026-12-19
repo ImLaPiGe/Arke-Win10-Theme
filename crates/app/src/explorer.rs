@@ -1114,7 +1114,8 @@ pub(crate) struct DisplayPrefs {
     pub(crate) show_checkboxes: bool,
     /// The status row at the paper's bottom, with the item count (settings, #528).
     pub(crate) status_chip: bool,
-    /// Group details view by sort column (settings).
+    /// Group details view by sort column: the current folder's own choice, off by default (see
+    /// `explorer/folder_view.rs`).
     pub(crate) group_rows: bool,
     /// Show thumbnails in the grid (settings).
     pub(crate) show_thumbnails: bool,
@@ -1144,7 +1145,7 @@ impl DisplayPrefs {
             show_extensions: settings.show_extensions,
             show_checkboxes: settings.show_checkboxes,
             status_chip: settings.status_chip,
-            group_rows: settings.group_rows,
+            group_rows: false,
             show_thumbnails: settings.show_thumbnails,
             network_thumbnails: settings.network_thumbnails,
             place_names: settings.place_names.clone(),
@@ -1490,10 +1491,6 @@ impl Explorer {
         self.display.show_extensions = settings.show_extensions;
         self.display.show_checkboxes = settings.show_checkboxes;
         self.display.status_chip = settings.status_chip;
-        if self.display.group_rows != settings.group_rows {
-            self.display.group_rows = settings.group_rows;
-            self.ensure_sorted(cx);
-        }
         self.display.show_thumbnails = settings.show_thumbnails;
         self.display.network_thumbnails = settings.network_thumbnails;
         self.display.place_names = settings.place_names.clone();

@@ -65,6 +65,7 @@ fn view_and_sort_are_remembered_per_folder(cx: &mut TestAppContext) {
             column: SortColumn::Size,
             ascending: false,
             then: [None; 2],
+            group_rows: None,
         })
     );
 
@@ -271,6 +272,7 @@ fn oldest_folder_is_forgotten_past_the_cap(cx: &mut TestAppContext) {
         column: SortColumn::Name,
         ascending: true,
         then: [None; 2],
+        group_rows: None,
     };
     cx.update(|_, cx| {
         FolderViewStore::global(cx).update(cx, |s, cx| {
@@ -304,6 +306,7 @@ fn folders_match_regardless_of_case_and_trailing_separators(cx: &mut TestAppCont
         column: SortColumn::Type,
         ascending: true,
         then: [None; 2],
+        group_rows: None,
     };
     cx.update(|_, cx| {
         FolderViewStore::global(cx)
@@ -528,4 +531,161 @@ fn downloads_default_applies_when_the_places_arrive(cx: &mut TestAppContext) {
     wait_until(cx, &view, "newest first", |v| {
         v.sort.column == SortColumn::Modified && !v.sort.ascending
     });
+}
+
+/// Grouping is chosen per folder and off by default: turning it on in A groups A only, B stays
+/// ungrouped, and A's choice comes back when A is opened again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn grouping_is_chosen_per_folder_and_off_by_default(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    assert!(
+        !view.update(cx, |v, _| v.display.group_rows),
+        "off by default"
+    );
+    assert!(
+        view.update(cx, |v, _| v.groups().is_none()),
+        "no sections by default"
+    );
+
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.display.group_rows));
+    assert!(
+        view.update(cx, |v, _| v.groups().is_some()),
+        "A is grouped right away"
+    );
+    assert_eq!(
+        remembered(cx, r"C:\a").and_then(|v| v.group_rows),
+        Some(true)
+    );
+    assert_eq!(remembered(cx, r"C:\b"), None, "B has no entry");
+
+    go(&view, cx, r"C:\b");
+    assert!(
+        !view.update(cx, |v, _| v.display.group_rows),
+        "B stays ungrouped"
+    );
+    assert!(view.update(cx, |v, _| v.groups().is_none()));
+
+    go(&view, cx, r"C:\a");
+    assert!(
+        view.update(cx, |v, _| v.display.group_rows),
+        "A's choice is remembered"
+    );
+    wait_until(cx, &view, "a grouped again", |v| v.groups().is_some());
+
+    // Turning it off in A remembers that too (still off, and other folders are unaffected).
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+    cx.run_until_parked();
+    assert!(!view.update(cx, |v, _| v.display.group_rows));
+    assert_eq!(
+        remembered(cx, r"C:\a").and_then(|v| v.group_rows),
+        Some(false)
+    );
+}
+
+/// Picking a view, icon size or sort keeps the folder's grouping choice, and the choice stays
+/// that folder's own.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn picking_a_view_keeps_the_folders_grouping_choice(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+    assert!(view.update(cx, |v, _| v.display.group_rows));
+
+    // Picking an icon size in A keeps its grouping choice.
+    cx.simulate_keystrokes("ctrl-shift-2");
+    assert_eq!(
+        remembered(cx, r"C:\a").and_then(|v| v.group_rows),
+        Some(true),
+        "still recorded as the folder chose"
+    );
+
+    go(&view, cx, r"C:\b");
+    assert!(
+        !view.update(cx, |v, _| v.display.group_rows),
+        "B is not grouped"
+    );
+    go(&view, cx, r"C:\a");
+    assert!(view.update(cx, |v, _| v.display.group_rows));
+}
+
+/// Grouping per folder works with "remember view for each folder" off: the choice is still
+/// recorded and applied, while the view and sort stay the tab's own.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn grouping_is_remembered_even_with_view_memory_off(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    change_settings(cx, |s| s.remember_folder_views = false);
+
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+    assert!(view.update(cx, |v, _| v.display.group_rows));
+    assert_eq!(
+        remembered(cx, r"C:\a").and_then(|v| v.group_rows),
+        Some(true)
+    );
+
+    go(&view, cx, r"C:\b");
+    assert!(!view.update(cx, |v, _| v.display.group_rows));
+    go(&view, cx, r"C:\a");
+    assert!(
+        view.update(cx, |v, _| v.display.group_rows),
+        "A's grouping is applied again"
+    );
+}
+
+/// "Reset folder views" forgets grouping choices too, back to the default (off).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn reset_forgets_grouping_choices(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+    assert!(view.update(cx, |v, _| v.display.group_rows));
+
+    cx.update(|_, cx| FolderViewStore::global(cx).update(cx, FolderViewStore::clear));
+    cx.run_until_parked();
+    assert!(
+        !view.update(cx, |v, _| v.display.group_rows),
+        "back to the default"
+    );
+    assert_eq!(remembered(cx, r"C:\a"), None);
+}
+
+/// Clicking the view options' "Group items" switch groups the folder shown only, leaves the
+/// Settings default off, and moving to another folder leaves it ungrouped.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_flyout_switch_groups_only_the_folder_shown(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, two_folders(), Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load a", loaded(r"C:\a"));
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let bounds = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} should be drawn"));
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx, "view-options");
+    click(cx, "vo-group-rows");
+    assert!(view.update(cx, |v, _| v.display.group_rows), "A is grouped");
+    assert_eq!(
+        remembered(cx, r"C:\a").and_then(|v| v.group_rows),
+        Some(true)
+    );
+
+    cx.simulate_keystrokes("escape");
+    go(&view, cx, r"C:\b");
+    assert!(
+        !view.update(cx, |v, _| v.display.group_rows),
+        "B stays ungrouped"
+    );
+    go(&view, cx, r"C:\a");
+    assert!(view.update(cx, |v, _| v.display.group_rows));
 }

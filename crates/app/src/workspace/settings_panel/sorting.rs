@@ -267,17 +267,6 @@ pub(super) fn size_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
     )
 }
 
-pub(super) fn group_rows(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    card(
-        Icon::ViewList,
-        t!("settings.group_rows"),
-        Some(t!("settings.group_rows_desc")),
-        switch("group-rows", p.s.group_rows, |st| {
-            st.group_rows = !st.group_rows;
-        }),
-    )
-}
-
 pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Subfolders,

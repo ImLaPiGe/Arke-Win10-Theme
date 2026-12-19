@@ -1853,9 +1853,13 @@ fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         focused(&tree(cx)),
         ("Switch".to_owned(), t!("settings.group_rows").into_owned())
     );
-    let grouped = settings_now(cx).group_rows;
+    let grouped = view.update(cx, |v, _| v.display.group_rows);
     press(cx, "space");
-    assert_eq!(settings_now(cx).group_rows, !grouped, "Space flips it");
+    assert_eq!(
+        view.update(cx, |v, _| v.display.group_rows),
+        !grouped,
+        "Space flips it for this folder"
+    );
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.view_options.is_open()),

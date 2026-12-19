@@ -138,7 +138,7 @@ fn system_version() -> String {
 fn settings_summary(s: &Settings) -> String {
     format!(
         "- theme {:?}, material {:?}, density {:?}, tabs {:?}\n\
-         - view {:?}, sort {:?}{}, folders {:?}, groups {}, per-folder views {}\n\
+         - view {:?}, sort {:?}{}, folders {:?}, per-folder views {}\n\
          - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), folder sizes {}\n\
          - single click {} (point to select {}), check boxes {}, status chip {}, preview {}, \
          search this PC {}\n\
@@ -155,7 +155,6 @@ fn settings_summary(s: &Settings) -> String {
             ""
         },
         s.folders,
-        s.group_rows,
         s.remember_folder_views,
         s.show_hidden,
         s.show_protected,

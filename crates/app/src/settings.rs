@@ -150,7 +150,7 @@ const BACKDROP_ACRYLIC: &str = "acrylic";
 /// for Acrylic, and a kept one would bring Acrylic back after it was turned off (or be written
 /// twice); the old switches the migrations read are dropped on the next save, as before; the
 /// export marker belongs in backups only.
-const HANDLED_KEYS: [&str; 6] = [
+const HANDLED_KEYS: [&str; 7] = [
     BACKDROP_KEY,
     OLD_TAB_SWITCH,
     OLD_THIS_PC_COLLAPSED,
@@ -158,6 +158,8 @@ const HANDLED_KEYS: [&str; 6] = [
     "use_teracopy",
     "space_quicklook",
     EXPORT_MARK,
+    // Grouping is chosen per folder now (`folder_views.json`); the old global switch is dropped.
+    "group_rows",
 ];
 
 /// Rewrites a serialized settings object so 0.10 can read it (see [`BACKDROP_KEY`]).
@@ -1043,8 +1045,6 @@ pub(crate) struct Settings {
     /// The item count and the selection's summary in a thin status row under the list (#528).
     /// On by default; files from before it load with it on.
     pub(crate) status_chip: bool,
-    /// Group rows in details view by the sort column.
-    pub(crate) group_rows: bool,
     /// Details view: folders get an expand arrow and list their contents indented below them.
     pub(crate) details_tree: bool,
     /// Full date and time for modified dates instead of the short form ("Today 07:49").
@@ -1316,7 +1316,6 @@ impl Default for Settings {
             open_with_extra: Vec::new(),
             show_checkboxes: false,
             status_chip: true,
-            group_rows: false,
             details_tree: false,
             autostart: false,
             start_menu: false,

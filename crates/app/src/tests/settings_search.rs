@@ -248,7 +248,6 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.columns",
                 "settings.dates",
                 "settings.size_units",
-                "settings.group_rows",
                 "settings.details_tree",
             ],
         ),

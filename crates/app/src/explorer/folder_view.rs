@@ -12,6 +12,8 @@
 //! - New defaults in Settings reach tabs showing a folder without a remembered view; remembered
 //!   folders keep theirs. "Reset folder views" puts tabs showing a remembered view back on the
 //!   defaults.
+//! - Grouping is chosen per folder (view options) and off unless that folder chose it; it's kept
+//!   even with the view memory off and survives a reset only as "off".
 //!
 //! With it off, a tab keeps its own view and sort and follows the defaults until changed, as
 //! before; nothing is recorded or applied.
@@ -32,6 +34,7 @@ struct Before {
     sort: SortSpec,
     view: ViewMode,
     icons: IconSize,
+    group_rows: bool,
     applied: bool,
     downloads: bool,
 }
@@ -144,6 +147,7 @@ impl Explorer {
                 sort: self.sort,
                 view: self.view_mode,
                 icons: self.icons.size,
+                group_rows: self.display.group_rows,
                 applied: self.folder_view.applied,
                 downloads: self.folder_view.downloads,
             });
@@ -155,10 +159,16 @@ impl Explorer {
     }
 
     fn apply_folder_view(&mut self, target: &Path, cx: &mut Context<Self>) {
+        let remembered = FolderViewStore::global(cx).update(cx, |s, _| s.lookup(target));
+        // Grouping is chosen per folder (off by default) whether or not the rest of the view
+        // memory is on: the folder's own choice, else no grouping.
+        let group_rows = remembered.and_then(|v| v.group_rows).unwrap_or(false);
+        if group_rows != self.display.group_rows {
+            self.display.group_rows = group_rows;
+        }
         if !self.folder_view.enabled || self.columns_move(target) {
             return;
         }
-        let remembered = FolderViewStore::global(cx).update(cx, |s, _| s.lookup(target));
         let (sort, view) = match remembered {
             Some(v) => (self.spec_of(v), v.view),
             None => self.unremembered_view(target),
@@ -231,6 +241,7 @@ impl Explorer {
             self.folder_view.downloads = before.downloads;
             self.sort = before.sort;
             self.set_icon_size(before.icons);
+            self.display.group_rows = before.group_rows;
             self.set_view_mode(before.view, cx);
         }
     }
@@ -251,14 +262,42 @@ impl Explorer {
         };
         self.folder_view.applied = true;
         self.folder_view.downloads = false;
+        // Picking a view, sort or icon size keeps the folder's own grouping choice.
+        let group_rows = FolderViewStore::global(cx).update(cx, |s, _| s.group_rows(&path));
         let view = FolderView {
             view: self.view_mode,
             icons: self.icons.size,
             column: self.sort.column,
             ascending: self.sort.ascending,
             then: self.sort.then,
+            group_rows,
         };
         FolderViewStore::global(cx).update(cx, |s, cx| s.record(&path, view, cx));
+    }
+
+    /// The view options' "Group items" switch: grouping is chosen per folder (off by default).
+    /// Flips it for the folder shown and remembers that folder's choice; search results aren't
+    /// a folder, so there it only changes this tab until another folder opens.
+    pub(crate) fn toggle_folder_grouping(&mut self, cx: &mut Context<Self>) {
+        let on = !self.display.group_rows;
+        self.display.group_rows = on;
+        if !self.search.mode
+            && let Some(path) = self.display_path().map(Path::to_path_buf)
+        {
+            let fallback = FolderView {
+                view: self.view_mode,
+                icons: self.icons.size,
+                column: self.sort.column,
+                ascending: self.sort.ascending,
+                then: self.sort.then,
+                group_rows: Some(on),
+            };
+            FolderViewStore::global(cx).update(cx, |s, cx| {
+                s.set_group_rows(&path, on, fallback, cx);
+            });
+        }
+        self.ensure_sorted(cx);
+        cx.notify();
     }
 
     /// Settings changed: follow the switch, and say how new defaults apply to this tab.
@@ -290,6 +329,11 @@ impl Explorer {
         };
         if resets != self.folder_view.resets {
             self.folder_view.resets = resets;
+            // Reset forgets each folder's grouping choice too: back to no grouping.
+            if self.display.group_rows {
+                self.display.group_rows = false;
+                self.ensure_sorted(cx);
+            }
             if self.folder_view.applied {
                 self.folder_view.applied = false;
                 let here = self.display_path().map(Path::to_path_buf);
@@ -303,6 +347,17 @@ impl Explorer {
         }
         if loaded && !self.folder_view.loaded {
             self.folder_view.loaded = true;
+            // A folder's grouping choice is applied whether or not the view memory is on.
+            if let Some(path) = self.display_path().map(Path::to_path_buf) {
+                let group_rows = store
+                    .update(cx, |s, _| s.lookup(&path))
+                    .and_then(|v| v.group_rows)
+                    .unwrap_or(false);
+                if group_rows != self.display.group_rows {
+                    self.display.group_rows = group_rows;
+                    self.ensure_sorted(cx);
+                }
+            }
             // The file arrived after this tab opened its folder: show it the way it was left,
             // unless the user already picked something here
             if self.folder_view.enabled

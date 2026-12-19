@@ -917,13 +917,6 @@ pub(super) static ROWS: &[Row] = &[
         &s.decimal_sizes
     ))),
     Row::new(
-        (P::Browsing, G::Details, 40),
-        "group-rows",
-        "settings.group_rows",
-        sorting::group_rows,
-    )
-    .holds(on_off!(group_rows)),
-    Row::new(
         (P::Browsing, G::Details, 50),
         "details-tree",
         "settings.details_tree",

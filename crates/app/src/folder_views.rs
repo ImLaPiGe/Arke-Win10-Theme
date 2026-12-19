@@ -1,5 +1,6 @@
-//! Per-folder view memory, like Windows File Explorer: the view mode, icon size and sort the user
-//! picked in a folder come back whenever that folder is opened again, in any tab and after a restart.
+//! Per-folder view memory, like Windows File Explorer: the view mode, icon size, sort and
+//! grouping the user picked in a folder come back whenever that folder is opened again, in any
+//! tab and after a restart.
 //!
 //! Stored in its own file, `%APPDATA%\Arke\folder_views.json`, next to `settings.json` rather than
 //! inside it:
@@ -46,6 +47,8 @@ pub(crate) struct FolderView {
     pub(crate) ascending: bool,
     /// Further sort keys (Shift+click in the header).
     pub(crate) then: [Option<SortKey>; MAX_SORT_KEYS - 1],
+    /// Grouping rows chosen for this folder; `None`: not grouped (the default).
+    pub(crate) group_rows: Option<bool>,
 }
 
 /// The key a folder is remembered under. Windows paths are case-insensitive and the same folder
@@ -113,6 +116,9 @@ struct StoredFolder {
     /// Secondary and tertiary sort keys; left out when there are none. Older Arke ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     then_by: Vec<StoredKey>,
+    /// Grouping rows for this folder; left out when the folder has no choice of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group_rows: Option<bool>,
 }
 
 /// A further sort key as stored.
@@ -242,6 +248,42 @@ impl FolderViews {
                 used,
             },
         );
+        self.evict();
+    }
+
+    /// The folder's own grouping choice, if it has one (`None`: not grouped).
+    pub(crate) fn group_rows(&self, path: &Path) -> Option<bool> {
+        self.slots
+            .get(&folder_key(path))
+            .and_then(|slot| slot.view.group_rows)
+    }
+
+    /// Remember grouping for `path`, keeping the rest of its remembered view; `fallback` fills in
+    /// the rest when the folder has none yet.
+    pub(crate) fn set_group_rows(&mut self, path: &Path, value: bool, fallback: FolderView) {
+        let used = self.tick();
+        let key = folder_key(path);
+        if let Some(slot) = self.slots.get_mut(&key) {
+            slot.view.group_rows = Some(value);
+            slot.used = used;
+        } else {
+            self.slots.insert(
+                key,
+                Slot {
+                    path: path.to_path_buf(),
+                    view: FolderView {
+                        group_rows: Some(value),
+                        ..fallback
+                    },
+                    used,
+                },
+            );
+            self.evict();
+        }
+    }
+
+    /// Forgets the least recently used folders past the cap.
+    fn evict(&mut self) {
         while self.slots.len() > self.cap {
             let Some(oldest) = self
                 .slots
@@ -285,6 +327,7 @@ impl FolderViews {
                         .flatten()
                         .map(|k| StoredKey::from_key(*k))
                         .collect(),
+                    group_rows: s.view.group_rows,
                 })
                 .collect(),
         }
@@ -303,6 +346,7 @@ impl FolderViews {
                     column: folder.sort_by.column(),
                     ascending: !folder.descending,
                     then: then_keys(folder.sort_by.column(), &folder.then_by),
+                    group_rows: folder.group_rows,
                 },
             );
         }
@@ -473,6 +517,25 @@ impl FolderViewStore {
         self.views.get(path)
     }
 
+    /// The folder's own grouping choice, if it has one (`None`: not grouped). Doesn't
+    /// count as a use: asking about grouping isn't opening the folder.
+    pub(crate) fn group_rows(&self, path: &Path) -> Option<bool> {
+        self.views.group_rows(path)
+    }
+
+    /// Remember grouping for `path` and save soon. Kept apart from the "remember view" setting:
+    /// picking grouping for a folder works even with that off.
+    pub(crate) fn set_group_rows(
+        &mut self,
+        path: &Path,
+        value: bool,
+        fallback: FolderView,
+        cx: &mut Context<Self>,
+    ) {
+        self.views.set_group_rows(path, value, fallback);
+        self.schedule_save(cx);
+    }
+
     /// The remembered view for `path` without touching the order.
     #[cfg(test)]
     pub(crate) fn peek(&self, path: &Path) -> Option<FolderView> {
@@ -545,6 +608,7 @@ mod tests {
             column,
             ascending,
             then: [None; MAX_SORT_KEYS - 1],
+            group_rows: None,
         }
     }
 
@@ -803,5 +867,61 @@ mod tests {
             PathBuf::from(r"C:\A"),
             "most recent first"
         );
+    }
+
+    /// Grouping is kept per folder next to the remembered view, survives the file, and setting it
+    /// keeps the folder's view and sort; folders without one have no entry.
+    #[test]
+    fn grouping_is_remembered_per_folder() {
+        let mut views = FolderViews::default();
+        assert_eq!(views.group_rows(Path::new(r"C:\a")), None);
+        let fallback = fv(ViewMode::Icons, SortColumn::Size, false);
+        views.set_group_rows(Path::new(r"C:\a"), true, fallback);
+        assert_eq!(views.group_rows(Path::new(r"C:\a")), Some(true));
+        assert_eq!(views.group_rows(Path::new(r"C:\b")), None);
+        assert_eq!(
+            views.get(Path::new(r"C:\a")),
+            Some(FolderView {
+                group_rows: Some(true),
+                ..fallback
+            })
+        );
+
+        // Setting it on a remembered folder keeps its view and sort.
+        let columns = fv(ViewMode::Columns, SortColumn::Type, true);
+        views.insert(Path::new(r"C:\b"), columns);
+        views.set_group_rows(Path::new(r"C:\b"), false, fallback);
+        assert_eq!(
+            views.get(Path::new(r"C:\b")),
+            Some(FolderView {
+                group_rows: Some(false),
+                ..columns
+            })
+        );
+
+        // Round-trips through the file; the field is left out where there is no choice.
+        let path = Path::new("folder_views.json");
+        let json = serde_json::to_vec(&views.to_file()).unwrap();
+        let text = String::from_utf8_lossy(&json);
+        assert!(text.contains(r#""group_rows":true"#), "{text}");
+        assert!(text.contains(r#""group_rows":false"#), "{text}");
+        let mut back = FolderViews::from_folders(parse(&json, path).unwrap(), MAX_FOLDERS);
+        assert_eq!(
+            back.get(Path::new(r"C:\a")).and_then(|v| v.group_rows),
+            Some(true)
+        );
+        assert_eq!(
+            back.get(Path::new(r"C:\b")).and_then(|v| v.group_rows),
+            Some(false)
+        );
+        assert_eq!(
+            back.get(Path::new(r"C:\b")).map(|v| v.view),
+            Some(ViewMode::Columns)
+        );
+
+        // An entry from an older file has no choice: not grouped.
+        let old = br#"{"folders": [{"path": "C:\\c", "view": "icons", "sort_by": "name"}]}"#;
+        let views = FolderViews::from_folders(parse(old, path).unwrap(), MAX_FOLDERS);
+        assert_eq!(views.group_rows(Path::new(r"C:\c")), None);
     }
 }

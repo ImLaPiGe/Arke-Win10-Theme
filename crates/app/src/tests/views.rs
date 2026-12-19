@@ -1100,9 +1100,7 @@ fn expanding_a_folder_keeps_the_sections(cx: &mut TestAppContext) {
         vec![file("zeta.txt", 1), file("alpha.txt", 1)],
     );
     let (view, cx) = setup_tree(cx, Arc::clone(&fs), Arc::default());
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     cx.run_until_parked();
     click_chevron(cx, "docs");
     wait_until(cx, &view, "listed", |v| {
@@ -1146,9 +1144,7 @@ fn collapsed_groups_hide_their_items(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     cx.run_until_parked();
     let rows =
         |cx: &mut gpui::VisualTestContext| view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
@@ -1226,9 +1222,7 @@ fn the_group_chevron_collapses_without_selecting(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     cx.run_until_parked();
     let rows =
         |cx: &mut gpui::VisualTestContext| view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
@@ -1346,10 +1340,9 @@ fn grouped_by_date_folders_join_their_sections(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     let group = |cx: &mut gpui::VisualTestContext, on: bool| {
-        cx.update(|_, cx| {
-            SettingsStore::global(cx)
-                .update(cx, |s, cx| s.update(move |st| st.group_rows = on, cx));
-        });
+        if view.update(cx, |v, _| v.display.group_rows) != on {
+            view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
+        }
         cx.run_until_parked();
     };
     let headers = |cx: &mut gpui::VisualTestContext| {
@@ -1435,9 +1428,7 @@ fn sections_follow_a_rename(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     cx.run_until_parked();
     let headers = |cx: &mut gpui::VisualTestContext| {
         view.update(cx, |v, _| {

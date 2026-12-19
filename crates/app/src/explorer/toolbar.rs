@@ -419,20 +419,21 @@ pub(super) enum ViewSwitch {
 }
 
 impl ViewSwitch {
-    /// Whether it is on.
+    /// Whether it is on. Grouping is chosen per folder (see [`Explorer::display`]), not a
+    /// setting: [`ViewSwitch::GroupRows`] is handled by `toggle_folder_grouping` instead.
     pub(super) const fn on(self, s: &Settings) -> bool {
         match self {
-            Self::GroupRows => s.group_rows,
+            Self::GroupRows => false,
             Self::DetailsTree => s.details_tree,
             Self::ShowHidden => s.show_hidden,
             Self::ShowExtensions => s.show_extensions,
         }
     }
 
-    /// Turns it the other way.
+    /// Turns it the other way. Grouping is chosen per folder and ignored here.
     pub(super) const fn flip(self, s: &mut Settings) {
         match self {
-            Self::GroupRows => s.group_rows = !s.group_rows,
+            Self::GroupRows => {}
             Self::DetailsTree => s.details_tree = !s.details_tree,
             Self::ShowHidden => s.show_hidden = !s.show_hidden,
             Self::ShowExtensions => s.show_extensions = !s.show_extensions,
@@ -617,6 +618,9 @@ impl Explorer {
             // The arrows move it.
             Choice::IconSize => {}
             Choice::Density(density) => change(cx, |s| s.density = density),
+            // Grouping belongs to the folder shown (off by default, in the view options flyout);
+            // the other switches are settings every tab follows.
+            Choice::Switch(ViewSwitch::GroupRows) => self.toggle_folder_grouping(cx),
             Choice::Switch(switch) => change(cx, |s| switch.flip(s)),
         }
     }

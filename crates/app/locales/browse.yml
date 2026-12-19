@@ -1080,6 +1080,17 @@ view.tree_desc:
   ru: "Нажмите стрелку рядом с папкой, чтобы увидеть ее содержимое здесь"
   fr: "Cliquez sur la flèche à côté d'un dossier pour voir son contenu ici"
   ko: "폴더 옆의 화살표를 클릭하면 여기에 내용이 표시됩니다"
+view.group_rows_desc:
+  en: "Only this folder; other folders stay ungrouped by default"
+  zh-TW: "僅對目前資料夾生效，其他資料夾預設不分組"
+  zh-CN: "仅对当前文件夹生效，其他文件夹默认不分组"
+  de: "Nur für diesen Ordner; andere Ordner bleiben standardmäßig ungruppiert"
+  es: "Solo para esta carpeta; las demás no se agrupan por defecto"
+  pt-BR: "Somente nesta pasta; as outras ficam sem agrupamento por padrão"
+  ja: "このフォルダーのみに適用。他のフォルダーは既定でグループ化されません"
+  ru: "Только для этой папки; остальные по умолчанию не группируются"
+  fr: "Pour ce dossier uniquement ; les autres restent sans groupement par défaut"
+  ko: "이 폴더에만 적용되며, 다른 폴더는 기본적으로 그룹화되지 않습니다"
 sel.count:
   en: "%{count} selected"
   zh-TW: 已選取 %{count} 個

@@ -910,7 +910,6 @@ fn item_checkboxes_add_to_the_selection(cx: &mut TestAppContext) {
 /// further down.
 #[gpui::test]
 fn a_marquee_in_grouped_icons_takes_the_tiles_under_it(cx: &mut TestAppContext) {
-    use crate::settings::SettingsStore;
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
     let names: Vec<String> = (b'a'..=b'z')
@@ -919,9 +918,7 @@ fn a_marquee_in_grouped_icons_takes_the_tiles_under_it(cx: &mut TestAppContext) 
     fs.insert_dir(r"C:\g", names.iter().map(|n| file(n, 1)).collect());
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     // At 125% a tile is 245 px tall: a quarter of it isn't a whole pixel.
     crate::theme::set_scale(125);
     view.update(cx, |v, cx| {
@@ -970,7 +967,6 @@ fn a_marquee_in_grouped_icons_takes_the_tiles_under_it(cx: &mut TestAppContext) 
 /// selects its section, and the keyboard steps item by item, skipping headers.
 #[gpui::test]
 fn grouped_details_have_clickable_headers(cx: &mut TestAppContext) {
-    use crate::settings::SettingsStore;
     use gpui::{Modifiers, point, px};
     let fs = FakeFs::new();
     fs.insert_dir(
@@ -984,9 +980,7 @@ fn grouped_details_have_clickable_headers(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
+    view.update(cx, |v, cx| v.toggle_folder_grouping(cx));
     cx.run_until_parked();
     let rows = view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
     assert_eq!(rows, Some(7), "4 items plus 3 headers (folders, A, B)");

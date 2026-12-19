@@ -316,10 +316,17 @@ impl Explorer {
         } else {
             None
         };
+        let this = cx.entity().downgrade();
         let toggles: Vec<AnyElement> = choices
             .iter()
             .filter_map(|&choice| match choice {
-                Choice::Switch(switch) => Some(toggle_row(switch, &settings, mark(choice))),
+                Choice::Switch(switch) => Some(toggle_row(
+                    switch,
+                    &settings,
+                    self.display.group_rows,
+                    this.clone(),
+                    mark(choice),
+                )),
                 _ => None,
             })
             .collect();
@@ -549,10 +556,22 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
 }
 
 /// A switch row: label (and a one-line description), an optional shortcut, the switch.
-/// `(claim, ring)`: the keyboard is on the switch.
-fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> AnyElement {
+/// `(claim, ring)`: the keyboard is on the switch. Grouping is per folder, so its switch shows
+/// and flips the folder shown (the Settings value is only the default for folders without one).
+fn toggle_row(
+    switch: ViewSwitch,
+    settings: &Settings,
+    group_rows: bool,
+    entity: gpui::WeakEntity<Explorer>,
+    (claim, ring): Mark,
+) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
-        ViewSwitch::GroupRows => ("vo-group-rows", t!("settings.group_rows"), None, None),
+        ViewSwitch::GroupRows => (
+            "vo-group-rows",
+            t!("settings.group_rows"),
+            Some(t!("view.group_rows_desc")),
+            None,
+        ),
         ViewSwitch::DetailsTree => (
             "vo-details-tree",
             t!("settings.details_tree"),
@@ -572,7 +591,19 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
             None,
         ),
     };
-    let on = switch.on(settings);
+    let on = match switch {
+        ViewSwitch::GroupRows => group_rows,
+        _ => switch.on(settings),
+    };
+    let control: AnyElement = match switch {
+        ViewSwitch::GroupRows => crate::components::Switch::new(id, on)
+            .claim(claim)
+            .on_toggle(move |_, _, cx| {
+                let _ = entity.update(cx, |this, cx| this.toggle_folder_grouping(cx));
+            })
+            .into_any_element(),
+        _ => crate::workspace::flyout_switch(id, on, move |s| switch.flip(s), claim),
+    };
     // The switch is named after the row for screen readers (#322).
     let a11y = crate::a11y::active();
     let spoken = desc
@@ -608,12 +639,7 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
                 })),
         )
         .children(shortcut.map(crate::components::Keycap::new))
-        .child(div().flex_none().child(crate::workspace::flyout_switch(
-            id,
-            on,
-            move |s| switch.flip(s),
-            claim,
-        )))
+        .child(div().flex_none().child(control))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }
