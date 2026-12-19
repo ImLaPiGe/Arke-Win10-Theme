@@ -1,238 +1,83 @@
-<p align="center"><img src="crates/app/assets/brand/arke.svg" width="96" alt="Arke logo"></p>
+<p align="center"><img src="crates/app/assets/brand/arke.svg" width="88" alt="Arke logo"></p>
 
-<h1 align="center">Arke</h1>
+<h1 align="center">Arke · Win10 Explorer Theme</h1>
 
-<p align="center"><b>A file explorer for Windows that never freezes.</b><br>
-GPU-rendered, written in Rust, one small exe.</p>
+<p align="center"><b>给 Arke 换上 Windows 10 文件资源管理器的外观</b><br>
+社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 提交 <code>3f40e8d</code></p>
 
 <p align="center">
-  <a href="https://github.com/Koimsurai/Arke/releases"><img src="https://img.shields.io/github/v/release/Koimsurai/Arke?label=version&color=c2410c" alt="Latest release"></a>
-  <a href="https://github.com/Koimsurai/Arke/stargazers"><img src="https://img.shields.io/github/stars/Koimsurai/Arke?style=flat&label=stars&color=c2410c" alt="GitHub stars"></a>
+  <a href="https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--win10--theme.exe-c2410c" alt="下载 Arke-win10-theme.exe"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0">
 </p>
 
-<p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
+<p align="center"><b>简体中文</b> · <a href="#english">English</a> · <a href="https://github.com/Koimsurai/Arke">上游原版 Arke</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.webp">
-  <img src=".github/assets/hero.webp" alt="Arke showing a folder with the preview pane and its context menu">
-</picture>
+## 界面预览
 
-<div align="center">
+![Win10 风格浏览页、侧边栏与横排收藏夹](docs/screenshot-main.png)
 
-### Download
+*Win10 风格浏览页：平面纸面、浅灰列头、紧凑行高、整行蓝色选中；侧边栏为 Windows 系统图标，收藏夹横排显示*
 
-| | x64 | ARM64 |
-| --- | --- | --- |
-| **Installer** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
-| **Portable** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
+![下载文件夹按日期分组显示](docs/screenshot-downloads-grouped.png)
 
-[All releases](https://github.com/Koimsurai/Arke/releases) · [Scoop](#install)
+*下载文件夹按修改日期分组（分组按文件夹单独开启，默认不分组）*
 
-</div>
+## 下载
 
-> [!IMPORTANT]
-> Arke is published only here on [GitHub Releases](https://github.com/Koimsurai/Arke/releases) and through the [Scoop bucket](https://github.com/Koimsurai/scoop-bucket), with a mirror on [SourceForge](https://sourceforge.net/projects/arke/). Other download sites aren't run by me, and their files don't match the official releases; `arke-explorer.com` and `github.com/arke-file-explorer` [serve malware](https://github.com/Koimsurai/Arke/issues/1034). Every release lists SHA-256 checksums to check against, and Arke never asks for administrator rights when it first starts.
+**[⬇ Arke-win10-theme.exe](https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1)**（约 45 MB，单文件绿色版）
 
-<table align="center">
-  <tr>
-    <td align="center" width="25%"><h3>0.2 s</h3>20,000 files to the Recycle Bin<br><sub>File Explorer: 47 s</sub></td>
-    <td align="center" width="25%"><h3>0.7 s</h3>to open a folder of 100,000 files<br><sub>File Explorer: 2–3 s</sub></td>
-    <td align="center" width="25%"><h3>10 s</h3>to index a disk of 4 million files<br><sub>Everything: 21 s</sub></td>
-    <td align="center" width="25%"><h3>0</h3>telemetry, accounts<br>or ads<br><sub>free and open source</sub></td>
-  </tr>
-</table>
+双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
 
-## Why Arke
+## 改了什么
 
-- **It stays responsive.** Listing, sorting, thumbnails, search and file operations all run off the UI
-  thread. An offline network share or a folder with 100,000 files doesn't stop you from scrolling,
-  typing or switching tabs.
-- **It finds anything, instantly.** Arke keeps a file name index of your local drives, current the
-  moment you open it.
-- **It's built for many folders at once.** Tabs in a vertical sidebar, workspaces, and two panes that
-  browse in sync or compare their contents.
-- **It's safe with your system.** Nothing in Windows changes unless you ask for it ([what can change,
-  and how it is undone](docs/system-changes.md)). Shell extensions from other programs run in a
-  separate process, so a buggy one can't take Arke down.
+- **Win10 风格浏览页与侧边栏**：平面纸面底色、24px 浅灰列头、紧凑行高、整行蓝色选中；明暗主题自适应。
+- **Windows 系统图标**：文件、文件夹、磁盘使用 Windows Shell 原生图标；收藏夹和回收站也使用对应系统图标，有缩略图时缩略图优先。
+- **横排收藏夹**：图标在左、名称在右的紧凑单行，拖拽插入改为上下方向。
+- **按文件夹选择分组显示**：在视图选项浮层里点「分组显示」只对当前文件夹生效并记住，默认不分组；设置里旧的全局分组开关已移除。
+- **顺带修复**：
+  - 回收站部分文件删除失败时不再卡住窗口（路径前缀匹配从 UI 线程移到后台线程）
+  - 移动构建目录后能找到 `shaders.hlsl`，不再报「没有注册类」
+  - 调试版以 `windowed` 构建时不再弹出命令行窗口
 
-If Arke is useful to you, a ⭐ on GitHub helps other people find it.
+## 从源码构建
 
-## Features
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/layout-editor-dark.webp"><img src=".github/assets/layout-editor.webp" alt="Dragging the Delete button from the toolbar into the layout editor's bin"></picture><br><b>Layout editor</b><br>Drag the toolbar's buttons and the sidebar's sections right on the window, and hide what you don't use.</td>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/photos-dark.webp"><img src=".github/assets/photos.webp" alt="Scrolling through the Photos view, the months and years beside it"></picture><br><b>Photos view</b><br>Pictures at their own shapes, none cropped, with the months and years beside them.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/split-view-dark.webp"><img src=".github/assets/split-view.webp" alt="A tab split into two panes, details on the left and icons on the right"></picture><br><b>Split view</b><br>Two panes in a tab that browse in sync or compare their contents.</td>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/quick-look-dark.webp"><img src=".github/assets/quick-look.webp" alt="Quick Look showing a Markdown file"></picture><br><b>Quick Look</b><br>Space previews images, camera raw files, PDF, Office, Markdown, code, archives, videos and audio.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/context-menu-dark.webp"><img src=".github/assets/context-menu.webp" alt="Arke's context menu"></picture><br><b>A fast context menu</b><br>Arke's own, with the full Windows menu one click away.</td>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/themes-dark.webp"><img src=".github/assets/themes.webp" alt="Theme and accent color settings, light and dark"></picture><br><b>Your colors</b><br>Light, dark and dark gray themes, accent colors, and a background tint or image.</td>
-  </tr>
-</table>
-
-- **Search**: as you type, in a folder or the whole computer, with filters for type, size and date, and
-  inside files ([search syntax](docs/search.md)).
-- **Files**: a queue you can pause, undo and redo, batch rename, and a shelf for collecting files.
-- **Places**: network shares that fail fast when offline, OneDrive status, phones, SFTP and WebDAV
-  (experimental), and zip, 7z, tar and RAR archives.
-- **Windows**: optionally opens folders instead of File Explorer, and scripts and launchers can talk to
-  it ([integration](docs/integration.md)).
-- **Keyboard and screen readers**: everything can be reached from the keyboard, every shortcut can be
-  changed ([keyboard guide](docs/keyboard.md)), and it works with screen readers (checked with NVDA).
-
-[All features](docs/features.md) · [Changelog](CHANGELOG.md)
-
-## Performance
-
-<p align="center"><img src=".github/assets/responsive.gif" alt="Arke opening a folder with 100,000 files, scrolling, re-sorting and filtering it at once, then reporting an offline server within a second while browsing goes on (real time)"></p>
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src=".github/assets/search-compare.gif" alt="Searching all of C: for one file in File Explorer, Files and Arke (3× speed; the timer shows real seconds)"><br>Finding one file on C: in File Explorer, Files and Arke</td>
-    <td width="50%" valign="top"><img src=".github/assets/delete-compare.gif" alt="Sending the same folder of 20,000 files (2.48 GB) to the Recycle Bin: Arke in 0.2 s, File Explorer in 47.3 s, then restoring it from the Recycle Bin (5× speed; the timers show real seconds)"><br>20,000 files to the Recycle Bin in Arke and File Explorer</td>
-  </tr>
-</table>
-
-| | Arke | For comparison |
-| --- | --- | --- |
-| Build the whole-disk index from scratch (about 4 million files) | about 10 s, about 130 MB of memory afterwards | Everything 1.4.1: 21 s, about 400 MB |
-| Find one file anywhere on C: | results appear as you type | Files 4.3: about 26 s · File Explorer: no result after 30 s* |
-| Open a folder with 100,000 files | about 0.7 s, 128 MB | File Pilot 0.8.5: 1.0–1.4 s, 563 MB · File Explorer: 2–3 s |
-| Send 20,000 files (2.48 GB) to the Recycle Bin | 0.2 s | File Explorer: 47.3 s |
-
-\* Outside the folders Windows Search indexes; inside them, File Explorer is much faster.
-[How this was measured](docs/benchmarks.md)
-
-## Install
-
-Both downloads are the same Arke, with the same features and updates:
-
-- **Installer**: adds Arke to the Start menu and to Settings › Apps, for your account without
-  administrator approval, or for all users.
-- **Portable**: a single exe that runs from any folder. Settings › About and updates › **Remove Arke
-  from this PC** removes it.
-
-With [Scoop](https://scoop.sh), which then keeps it up to date:
-
-```bash
-scoop bucket add arke https://github.com/Koimsurai/scoop-bucket
-scoop install arke/arke
+```powershell
+cargo build -p arke-app --features windowed --release
 ```
 
-Arke checks GitHub for a new version about once an hour and installs only files signed with its own
-key. The exes aren't code-signed for Windows, so SmartScreen may ask for confirmation the first time.
+需要 Rust 工具链（已在 `rustc 1.100.0` 验证）。发布版着色器由 Windows SDK 的 `fxc.exe` 编译；如未安装 SDK，可设置 `GPUI_FXC_PATH` 指向兼容的着色器编译器。
 
-## FAQ
+## 许可证与致谢
 
-<details>
-<summary><b>Does AGPL affect me if I just use it, at home or at work?</b></summary>
+- 原始项目：[Koimsurai/Arke](https://github.com/Koimsurai/Arke)，作者 Koimsurai。
+- 本项目是其衍生作品，沿用 **AGPL-3.0-only** 许可证，完整源码见本仓库 `win10-explorer-theme` 分支。
+- 非官方发布，与原作者无关；问题请提到本仓库的 [Issues](https://github.com/ImLaPiGe/Arke/issues)。
 
-No. The license only adds obligations when you distribute a modified Arke (or offer it over a
-network); using it, including inside a company, carries none.
+---
 
-</details>
+<a id="english"></a>
 
-<details>
-<summary><b>What does it change on my system, and how do I remove it?</b></summary>
+# Arke · Win10 Explorer Theme (English)
 
-Nothing unless you ask. The installer, the optional search service and the optional "Open folders in
-Arke" setting write to the registry, and each is undone when you remove it or turn it off.
-[What Arke changes on your system](docs/system-changes.md) lists every key and file. Settings › About
-and updates › **Remove Arke from this PC** removes it all.
+**A community fork that gives [Arke](https://github.com/Koimsurai/Arke) the look and feel of Windows 10 File Explorer.** Based on upstream commit `3f40e8d`.
 
-</details>
+[⬇ Download Arke-win10-theme.exe](https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1) (about 45 MB, single portable exe, no Rust needed).
 
-<details>
-<summary><b>Why does SmartScreen or my antivirus warn about it?</b></summary>
+## What changed
 
-The exes aren't code-signed, and a new unsigned exe has no reputation with SmartScreen. Each release
-comes with SHA-256 checksums and a VirusTotal scan, `gh attestation verify arke-<version>.exe -R
-Koimsurai/Arke` confirms that an exe was built by this repository's release workflow, and you can
-build it from source yourself.
+- **Win10-style browse pane and sidebar**: flat paper surface, 24px light-grey column headers, compact rows, full-row blue selection, light/dark aware.
+- **System icons**: files, folders and drives use native Windows Shell icons; favorites and the recycle bin use the matching shell icons too, and thumbnails still win where available.
+- **Horizontal favorites**: icon on the left, name on the right in a compact single row; drag-to-insert now works vertically.
+- **Per-folder grouping**: the "Group items" switch in the view options flyout applies only to the current folder and is remembered; off by default. The old global grouping setting in Settings is removed.
+- **Fixes**: a partly failed recycle-bin purge no longer freezes the window; `shaders.hlsl` is found after the build tree is moved; windowed debug builds open no console.
 
-Some antivirus software blocks each new version until you allow it. If it stops the new version after
-an update, Arke puts the version you had back and says so; allow `arke.exe` and update again.
+## Build from source
 
-</details>
-
-<details>
-<summary><b>Will there be a Linux or macOS version?</b></summary>
-
-Not yet. `crates/core` is mostly platform-independent, but the parts that make Arke fast on Windows
-(the MFT index, shell integration) are Windows-specific. Tell me in an issue what you'd need.
-
-</details>
-
-## What Arke won't do
-
-These come up often and are settled; [the reasons and what to use instead](docs/what-arke-wont-do.md).
-
-- **Plugins that run inside Arke.** Other programs work with it through the
-  [integration API](docs/integration.md).
-- **Put code into other programs**, such as replacing their Open and Save dialogs.
-- **Run as administrator on its own.** Only the operation that needs it asks.
-- **Special support for a single program.**
-- **Network access you didn't ask for**, or telemetry.
-- **A web browser** inside Arke.
-- **A setting for every preference**, or **anything that makes Arke slower**.
-- **Pull requests**, until around 1.0.
-
-## Feedback
-
-**Settings › About and updates › Report a problem** fills in an issue with your versions, the main
-settings and the latest log lines, with your account, computer, server and file names taken out. If
-Arke won't start, the log is `%LOCALAPPDATA%\Arke\arke.log` (on Linux, `~/.local/state/arke/arke.log`).
-Ideas and wording corrections are welcome as [issues](https://github.com/Koimsurai/Arke/issues) too.
-
-## Building from source
-
-You need Windows 10 or 11, the MSVC build tools and rustup.
-
-```bash
-cargo arke                     # run
-cargo nextest run --workspace  # tests
+```powershell
+cargo build -p arke-app --features windowed --release
 ```
-
-[CONTRIBUTING.md](CONTRIBUTING.md) has the conventions and the release process,
-[docs/architecture.md](docs/architecture.md) how the code is laid out.
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/). Committers, reviewers and approvers:
-[Koimsurai](https://github.com/Koimsurai). Only exes built by this repository's release workflow on
-GitHub Actions from a tagged commit are signed, and each release is approved by hand before it is
-signed.
-
-## Privacy
-
-Arke doesn't collect or send any data about you or your files. It goes online only to check GitHub for
-a new version (can be turned off), to download one, and to reach the network locations you open
-yourself ([details](docs/system-changes.md#network-access)).
-
-## Acknowledgements
-
-Arke is built on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), the UI framework
-of the Zed editor. The search syntax follows [Everything](https://www.voidtools.com/), the look owes a
-lot to the [Files](https://files.community/) app, and the tab sidebar is a nod to the Arc browser.
-Thanks to the [LINUX DO](https://linux.do) community.
-
-Arke was featured in [Ruan Yifeng's tech weekly #420](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-420.html)
-and is listed in [awesome-rust](https://github.com/rust-unofficial/awesome-rust),
-[awesome-gpui](https://github.com/zed-industries/awesome-gpui) and on
-[AlternativeTo](https://alternativeto.net/software/arke/about/).
-
-The name comes from Greek myth: Arke is the twin sister of Iris, both winged messengers.
 
 ## License
 
-[AGPL-3.0](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), the
-dependencies' license texts in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
-Copyright © 2026 Koimsurai ([NOTICE](NOTICE))
+Derivative work of [Koimsurai/Arke](https://github.com/Koimsurai/Arke), licensed under **AGPL-3.0-only**. Unofficial release; please report issues in this repository.
