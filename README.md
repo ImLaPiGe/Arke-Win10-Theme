@@ -1,12 +1,12 @@
-<p align="center"><img src="crates/app/assets/brand/arke.svg" width="88" alt="Arke logo"></p>
+<p align="center"><img src="crates/app/assets/brand/arke.svg" width="88" alt="Arke-Win10-Theme logo"></p>
 
-<h1 align="center">Arke · Win10 Explorer Theme</h1>
+<h1 align="center">Arke-Win10-Theme</h1>
 
 <p align="center"><b>给 Arke 换上 Windows 10 文件资源管理器的外观</b><br>
-社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 提交 <code>3f40e8d</code></p>
+社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 提交 <code>3f40e8d</code>，不是原版 Arke</p>
 
 <p align="center">
-  <a href="https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--win10--theme.exe-c2410c" alt="下载 Arke-win10-theme.exe"></a>
+  <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.13.0-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0">
 </p>
@@ -25,11 +25,11 @@
 
 ## 下载
 
-**[⬇ Arke-win10-theme.exe](https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1)**（约 45 MB，单文件绿色版）
+**[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.13.0-win10.1)**（约 45 MB，单文件绿色版）
 
 双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
 
-## 改了什么
+## 和原版 Arke 的区别
 
 - **Win10 风格浏览页与侧边栏**：平面纸面底色、24px 浅灰列头、紧凑行高、整行蓝色选中；明暗主题自适应。
 - **Windows 系统图标**：文件、文件夹、磁盘使用 Windows Shell 原生图标；收藏夹和回收站也使用对应系统图标，有缩略图时缩略图优先。
@@ -52,17 +52,17 @@ cargo build -p arke-app --features windowed --release
 
 - 原始项目：[Koimsurai/Arke](https://github.com/Koimsurai/Arke)，作者 Koimsurai。
 - 本项目是其衍生作品，沿用 **AGPL-3.0-only** 许可证，完整源码见本仓库 `win10-explorer-theme` 分支。
-- 非官方发布，与原作者无关；问题请提到本仓库的 [Issues](https://github.com/ImLaPiGe/Arke/issues)。
+- 非官方发布，与原作者无关；问题请提到本仓库的 [Issues](https://github.com/ImLaPiGe/Arke-Win10-Theme/issues)。
 
 ---
 
 <a id="english"></a>
 
-# Arke · Win10 Explorer Theme (English)
+# Arke-Win10-Theme (English)
 
-**A community fork that gives [Arke](https://github.com/Koimsurai/Arke) the look and feel of Windows 10 File Explorer.** Based on upstream commit `3f40e8d`.
+**A community fork of [Arke](https://github.com/Koimsurai/Arke) that gives it the look and feel of Windows 10 File Explorer — not the original Arke.** Based on upstream commit `3f40e8d`.
 
-[⬇ Download Arke-win10-theme.exe](https://github.com/ImLaPiGe/Arke/releases/tag/v0.13.0-win10.1) (about 45 MB, single portable exe, no Rust needed).
+[⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.13.0-win10.1) (about 45 MB, single portable exe, no Rust needed).
 
 ## What changed
 
