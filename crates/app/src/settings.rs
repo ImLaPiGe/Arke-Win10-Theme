@@ -386,9 +386,9 @@ pub(crate) enum DarkShade {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FileIcons {
-    #[default]
     Arke,
-    /// The system's, as in File Explorer.
+    /// The system's, as in File Explorer. The default for this Win10 theme fork.
+    #[default]
     System,
 }
 

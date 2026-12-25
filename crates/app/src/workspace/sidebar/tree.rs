@@ -564,17 +564,17 @@ impl Sidebar {
                 .gap(theme::s_4())
                 .pl(indent + theme::s_4())
                 .pr(theme::s_8())
-                .rounded(theme::r_8())
+                .rounded(theme::win10_browse_radius())
                 .cursor_pointer()
                 .when(unconnected, |d| d.text_color(theme::text_subtle()))
                 // Current location: neutral wash, drawn by the row once its highlight has
                 // travelled here (#605).
                 .when(here, |d| {
                     let glide = &self.places_glide;
-                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                    d.when(!glide.moving(), |d| d.bg(theme::win10_selection(true)))
                         .child(glide.mark(row_look()))
                 })
-                .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
+                .when(!here, |d| d.hover(|s| s.bg(theme::win10_hover())))
                 .child(Self::tree_chevron(
                     Rc::clone(&shared),
                     depth,
@@ -773,9 +773,9 @@ impl Sidebar {
             .gap(theme::s_4())
             .pl(theme::s_4())
             .pr(theme::s_8())
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .cursor_pointer()
-            .hover(|s| s.bg(theme::wash()))
+            .hover(|s| s.bg(theme::win10_hover()))
             .child(div().size(theme::s_20()).flex_none())
             .child(own.map_or_else(
                 || path_icon(path, theme::icon()),
@@ -890,7 +890,7 @@ impl Sidebar {
             .justify_center()
             .rounded(theme::r_4())
             .when(!leaf, |d| {
-                d.hover(|s| s.bg(theme::wash_strong()))
+                d.hover(|s| s.bg(theme::win10_hover()))
                     .child(glyph)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();

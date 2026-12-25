@@ -23,6 +23,8 @@ path = "src/main.rs"
 # window instead, like a release build — for one that is double-clicked rather than run from a
 # terminal.
 windowed = []
+# A made-up phone for screenshots and recordings (`demo_phone.rs`); never in a release build.
+demo-devices = ["arke-remote/test-support"]
 
 [dependencies]
 arke-core.workspace = true
@@ -107,10 +109,6 @@ features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ]
-
-[features]
-# A made-up phone for screenshots and recordings (`demo_phone.rs`); never in a release build.
-demo-devices = ["arke-remote/test-support"]
 
 [build-dependencies]
 embed-resource = "3"

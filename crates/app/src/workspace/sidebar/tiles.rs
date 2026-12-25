@@ -269,7 +269,7 @@ impl Sidebar {
             .items_center()
             .justify_center()
             .gap(if large { theme::s_4() } else { theme::s_2() })
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .cursor_pointer()
             .text_size(theme::fs_12())
             .relative()
@@ -280,7 +280,7 @@ impl Sidebar {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(theme::r_8())
+                    .rounded(theme::win10_browse_radius())
                     .border_1()
                     .border_color(theme::line()),
             )
@@ -288,14 +288,14 @@ impl Sidebar {
                 // The current place is marked as in the list and the tree, by the tile once its
                 // highlight has travelled here (#605).
                 let glide = &self.places_glide;
-                d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                d.when(!glide.moving(), |d| d.bg(theme::win10_selection(true)))
                     .child(glide.mark(row_look()))
                     .text_color(theme::text())
             })
             .when(!here, |d| {
                 d.bg(theme::tray())
                     .text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
+                    .hover(|s| s.bg(theme::win10_hover()).text_color(theme::win10_text()))
             })
             .child(
                 div()
@@ -464,7 +464,7 @@ impl Sidebar {
             .grid()
             .grid_cols(u16::try_from(layout.per_row()).unwrap_or(3))
             .gap(theme::s_4())
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .when(add_slot.is_some() || self.list_invites_tiles(cx), |d| {
                 d.bg(theme::signal_wash())
                     .child(div().absolute().debug_selector(|| "tiles-invite".to_owned()))
@@ -562,7 +562,7 @@ impl Sidebar {
                 .justify_center()
                 .gap(theme::s_4())
                 .px(theme::s_4())
-                .rounded(theme::r_8())
+                .rounded(theme::win10_browse_radius())
                 .border_1()
                 .border_dashed()
                 .border_color(if hot {

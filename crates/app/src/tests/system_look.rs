@@ -74,6 +74,9 @@ fn everything_has_the_systems_icons(cx: &mut TestAppContext) {
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", |v| loaded(DIR)(v) && v.places.len() > 1);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    // This fork defaults to the system's icons; start from Arke's to test the switch both ways.
+    use_icons(cx, FileIcons::Arke);
+    shell.system_icons.lock().clear();
     draw(cx);
     assert!(shell.system_icons.lock().is_empty(), "Arke's own icons");
 
