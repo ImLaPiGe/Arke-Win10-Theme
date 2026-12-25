@@ -105,9 +105,9 @@ impl super::sidebar::Sidebar {
             })
             .flex()
             .items_center()
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .cursor_pointer()
-            .when(open, |d| d.bg(theme::win10_selection(true)))
+            .when(open, |d| d.bg(theme::selection()))
             .when(!open, |d| d.hover(|s| s.bg(theme::win10_hover())))
             // Explorer's navigation pane top: the house in its own colors and the name, a plain
             // row, not a gray heading band.
@@ -121,7 +121,7 @@ impl super::sidebar::Sidebar {
                     .items_center()
                     .gap(theme::s_8())
                     .text_size(theme::fs_14())
-                    .text_color(theme::win10_text())
+                    .text_color(theme::text())
                     // Arke's own outline house, in the orange Arke gives Home (its place color),
                     // as in the fork's earlier look.
                     .child(
@@ -131,7 +131,7 @@ impl super::sidebar::Sidebar {
                             .size(theme::icon())
                             .text_color(
                                 theme::place_colors(Icon::KfHome)
-                                    .map_or_else(theme::win10_text_muted, |c| c.deep),
+                                    .map_or_else(theme::text_muted, |c| c.deep),
                             ),
                     )
                     .child(t!("home.title").into_owned()),

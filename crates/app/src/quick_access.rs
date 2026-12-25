@@ -119,21 +119,6 @@ struct State {
 
 impl Global for State {}
 
-/// This Win10 theme fork shows the favorites as compact rows, not framed tiles: the first time
-/// the places are known, the default tiles (`favorites: None`) become rows of the list.
-pub(crate) fn default_favorites_as_list(places: &[Place], cx: &mut App) {
-    if places.is_empty() {
-        return;
-    }
-    let store = SettingsStore::global(cx);
-    if store.read(cx).settings.favorites.is_some() {
-        return;
-    }
-    store.update(cx, |store, cx| {
-        store.update(|s| s.set_favorites_in_list(true, places), cx);
-    });
-}
-
 /// Reads Explorer's Quick Access pins in the background and adds new ones to the favorites.
 /// Cheap to call often (on startup and whenever a window is activated): it does nothing while a
 /// read is running, within [`MIN_GAP`] of the last one, or before the settings file was read.

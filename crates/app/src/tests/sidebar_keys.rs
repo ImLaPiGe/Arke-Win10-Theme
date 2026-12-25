@@ -921,7 +921,8 @@ fn sidebar_rows_follow_the_density(cx: &mut TestAppContext) {
     let mut tiles = Vec::new();
     for (density, side, list) in [
         (Density::Compact, 21., 21.),
-        (Density::Standard, 32., 32.),
+        // Win10 fork: the file list's details rows are Explorer-short in Standard too (`win10_h_row`).
+        (Density::Standard, 32., 24.),
         (Density::Comfortable, 32., 40.),
     ] {
         cx.update(|_, cx| {

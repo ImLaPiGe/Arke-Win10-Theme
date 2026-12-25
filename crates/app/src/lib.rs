@@ -106,6 +106,7 @@ mod finish_first;
 mod folder_icon;
 mod folder_views;
 mod follow_settings;
+mod fork_defaults;
 mod frame_probe;
 mod fresh_redraw;
 mod global_hotkey;

@@ -287,7 +287,7 @@ impl Explorer {
     fn list_chrome() -> Pixels {
         theme::h_bar()
             + theme::h_ctx()
-            + theme::win10_h_header()
+            + theme::h_header()
             + theme::paper_gap()
             + theme::s_8()
     }

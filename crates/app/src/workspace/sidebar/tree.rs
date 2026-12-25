@@ -549,14 +549,14 @@ impl Sidebar {
                 .gap(theme::s_4())
                 .pl(indent + theme::s_4())
                 .pr(theme::s_8())
-                .rounded(theme::win10_browse_radius())
+                .rounded(theme::r_8())
                 .cursor_pointer()
                 .when(unconnected, |d| d.text_color(theme::text_subtle()))
                 // Current location: neutral wash, drawn by the row once its highlight has
                 // travelled here (#605).
                 .when(here, |d| {
                     let glide = &self.places_glide;
-                    d.when(!glide.moving(), |d| d.bg(theme::win10_selection(true)))
+                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
                         .child(glide.mark(row_look()))
                 })
                 .when(!here, |d| d.hover(|s| s.bg(theme::win10_hover())))
@@ -758,7 +758,7 @@ impl Sidebar {
             .gap(theme::s_4())
             .pl(theme::s_4())
             .pr(theme::s_8())
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .cursor_pointer()
             .hover(|s| s.bg(theme::win10_hover()))
             .child(div().size(theme::s_20()).flex_none())

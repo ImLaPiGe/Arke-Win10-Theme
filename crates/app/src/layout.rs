@@ -514,7 +514,7 @@ pub(crate) fn fits_foot(item: Item) -> bool {
 /// section is moved, the row keeps what the user put in it.
 pub(crate) fn foot(s: &Settings) -> Vec<Item> {
     let here: Vec<Item> = s.sidebar_foot.as_ref().map_or_else(
-        || vec![Item::Shelf],
+        || crate::fork_defaults::default_sidebar_foot(),
         |keys| {
             FOOT.into_iter()
                 .filter(|i| keys.iter().any(|k| k == i.key()))

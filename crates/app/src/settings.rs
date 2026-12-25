@@ -386,9 +386,9 @@ pub(crate) enum DarkShade {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FileIcons {
-    Arke,
-    /// The system's, as in File Explorer. The default for this Win10 theme fork.
     #[default]
+    Arke,
+    /// The system's, as in File Explorer.
     System,
 }
 
@@ -1516,7 +1516,7 @@ impl Default for Settings {
             new_tab: NewTabAction::default(),
             new_tab_folder: None,
             last_tab: LastTabAction::default(),
-            density: Density::default(),
+            density: crate::fork_defaults::DEFAULT_DENSITY,
             preview_pane: false,
             external_preview: String::new(),
             external_preview_switch: String::new(),
@@ -1546,11 +1546,11 @@ impl Default for Settings {
             favorite_groups: Vec::new(),
             theme: ThemeMode::default(),
             // This Win10 theme fork opens with Windows 10's blue accent.
-            accent: Accent::Color(0x0078d4),
+            accent: Accent::Color(crate::fork_defaults::DEFAULT_ACCENT),
             tint: Tint::default(),
             material: Material::default(),
             dark_shade: DarkShade::default(),
-            file_icons: FileIcons::default(),
+            file_icons: crate::fork_defaults::DEFAULT_FILE_ICONS,
             sidebar_collapsed: false,
             sidebar_peek: false,
             sidebar_follow: false,

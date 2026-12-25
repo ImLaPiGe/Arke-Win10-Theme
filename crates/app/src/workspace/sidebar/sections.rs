@@ -74,9 +74,9 @@ impl Sidebar {
             .flex_none()
             .h(theme::win10_side_header_h())
             .items_center()
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .bg(theme::win10_side_header())
-            .text_color(theme::win10_text())
+            .text_color(theme::text())
             .cursor_pointer()
             // The chevron follows the title, so the heading's buttons keep the right edge and
             // line up across sections whether or not the chevron shows.
@@ -198,7 +198,7 @@ pub(in crate::workspace) fn section_label(
         // asked for this Win10 theme fork.
         .text_size(theme::fs_13())
         .font_weight(theme::FW_STRONG)
-        .text_color(theme::win10_text())
+        .text_color(theme::text())
         .child(text)
 }
 

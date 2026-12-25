@@ -413,14 +413,14 @@ impl Explorer {
             })
         });
         self.item_events(ix, place, cx)
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .border_1()
             .border_color(if is_cursor && focused {
                 theme::win10_accent()
             } else {
                 theme::clear()
             })
-            .when(is_selected, |d| d.bg(theme::win10_selection(focused)))
+            .when(is_selected, |d| d.bg(theme::list_selection(focused)))
             .when(!is_selected, |d| d.hover(|s| s.bg(theme::win10_hover())))
             .drag_over::<TagDrag>(|s, _, _, _| tag_over(s))
     }
@@ -1963,7 +1963,7 @@ impl Explorer {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .pb(theme::win10_row_inset())
+            .pb(theme::row_wash_inset())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {

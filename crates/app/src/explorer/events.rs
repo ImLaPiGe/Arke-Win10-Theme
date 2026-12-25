@@ -49,7 +49,7 @@ impl Explorer {
             AppEvent::Places(mut places) => {
                 // The first places of a window: Quick Access pins from File Explorer (#45).
                 // This fork lists the default favorites as compact rows.
-                crate::quick_access::default_favorites_as_list(&places, cx);
+                crate::fork_defaults::default_favorites_as_list(&places, cx);
                 crate::quick_access::refresh(&self.services.shell, places.clone(), cx);
                 crate::quick_access::note_default_folders(&places, cx);
                 // The list never asks a network drive how full it is: the space read before stays

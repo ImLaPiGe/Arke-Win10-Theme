@@ -1932,7 +1932,7 @@ impl Render for PreviewPane {
         let frame = preview_frame(self.props.width).when(self.props.bordered, |frame| {
             frame
                 .border_l_1()
-                .border_color(theme::win10_line())
+                .border_color(theme::line())
                 .bg(theme::win10_pane_surface())
         });
         self.preview_column(frame, window, cx)

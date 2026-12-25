@@ -97,7 +97,7 @@ impl Sidebar {
             .id(SharedString::from(format!("pin-row-{}", path.display())))
             .debug_selector(move || format!("pin-row-{ix}"))
             .relative()
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .when(gap, |d| {
                 // A row's height with its border, so the rows under it don't move when it opens.
                 d.h(theme::h_row_side())
@@ -163,7 +163,7 @@ impl Sidebar {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .border_1()
             .border_dashed()
             .border_color(theme::signal_line())
@@ -556,11 +556,11 @@ impl Sidebar {
             // under the favorites' list it makes room for the tree's chevron instead (#1028).
             .pl(if indent { theme::s_4() } else { theme::s_8() })
             .pr(theme::s_8())
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .cursor_pointer()
             // Shown in the active tab: marked like the current folder in the tree above.
             .relative()
-            .when(open, |d| d.bg(theme::win10_selection(true)))
+            .when(open, |d| d.bg(theme::selection()))
             .when(!open, |d| d.hover(|s| s.bg(theme::win10_hover())))
             // Same width as a tree chevron, so the icon lines up with the folders above.
             .when(indent, |d| d.child(div().size(theme::s_20()).flex_none()))

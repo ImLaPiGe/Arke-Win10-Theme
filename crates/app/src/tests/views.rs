@@ -1434,6 +1434,9 @@ fn the_group_chevron_collapses_without_selecting(cx: &mut TestAppContext) {
         bounds.left() + crate::theme::list_inset() + crate::theme::s_12() + px(8.),
         bounds.top() + row * 2.5,
     );
+    // The Win10 fork shows the chevron on hover while the group is open.
+    cx.simulate_mouse_move(chevron, None, Modifiers::none());
+    cx.run_until_parked();
     cx.simulate_click(chevron, Modifiers::none());
     assert_eq!(rows(cx), Some(5), "apple.txt is hidden");
     assert!(

@@ -1352,8 +1352,8 @@ fn here_layer() -> AnyElement {
         .top_0()
         .left_0()
         .size_full()
-        .rounded(theme::win10_browse_radius())
-        .bg(theme::win10_selection(true))
+        .rounded(theme::r_8())
+        .bg(theme::selection())
         // The outline goes inside: a shadow outside is cut off where a tile or a row touches the
         // edge of the scrolling sidebar (#220).
         .border_1()

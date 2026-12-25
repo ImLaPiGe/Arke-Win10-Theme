@@ -263,7 +263,7 @@ fn window(shape: Shape, items: &[Entry], k: f32) -> Div {
                 .overflow_hidden()
                 .rounded(z.px(8.))
                 .border_1()
-                .border_color(theme::win10_line())
+                .border_color(theme::line())
                 .bg(theme::win10_list_surface())
                 .child(toolbar(&z))
                 .child(if shape.view == ViewMode::Icons {
@@ -279,12 +279,12 @@ fn window(shape: Shape, items: &[Entry], k: f32) -> Div {
                         .flex()
                         .items_center()
                         .border_t_1()
-                        .border_color(theme::win10_line())
+                        .border_color(theme::line())
                         .bg(theme::win10_pane_surface())
                         .child(z.text(
                             tn!("info.items", items.len()).into_owned(),
                             12.,
-                            theme::win10_text_muted(),
+                            theme::text_muted(),
                         )),
                 ),
         );
@@ -304,7 +304,7 @@ fn window(shape: Shape, items: &[Entry], k: f32) -> Div {
 }
 
 fn title_bar(z: &Zoom) -> Div {
-    let ink = theme::win10_text_muted();
+    let ink = theme::text_muted();
     let icons = |icons: &[Icon]| {
         let mut row = div().flex().flex_none().items_center().gap(z.px(20.));
         for icon in icons {
@@ -330,9 +330,9 @@ fn title_bar(z: &Zoom) -> Div {
                     .flex()
                     .items_center()
                     .gap(z.px(8.))
-                    .rounded(theme::win10_browse_radius())
+                    .rounded(theme::r_8())
                     .border_1()
-                    .border_color(theme::win10_line())
+                    .border_color(theme::line())
                     .bg(theme::win10_list_surface())
                     .child(z.icon(Icon::Search, 14., ink))
                     .child(z.text(
@@ -347,7 +347,7 @@ fn title_bar(z: &Zoom) -> Div {
 
 /// The active tab's fill: Windows 10's blue selection.
 fn here() -> Rgba {
-    theme::win10_selection(true)
+    theme::selection()
 }
 
 /// A folder and its name, as in a tab.
@@ -365,7 +365,7 @@ fn folder_icon(size: Pixels) -> impl IntoElement {
 }
 
 fn sidebar(z: &Zoom, tabs: bool) -> Div {
-    let ink = theme::win10_text();
+    let ink = theme::text();
     let head = |icon: Icon, text: String| {
         div()
             .h(z.px(26.))
@@ -373,9 +373,9 @@ fn sidebar(z: &Zoom, tabs: bool) -> Div {
             .flex()
             .items_center()
             .gap(z.px(8.))
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .bg(theme::win10_side_header())
-            .child(z.icon(icon, 13., theme::win10_text_muted()))
+            .child(z.icon(icon, 13., theme::text_muted()))
             .child(
                 z.text(text, 12.5, ink)
                     .font_weight(theme::FW_STRONG)
@@ -391,18 +391,18 @@ fn sidebar(z: &Zoom, tabs: bool) -> Div {
             .flex()
             .items_center()
             .gap(z.px(8.))
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .child(folder_icon(z.px(16.)))
-            .child(z.text(*name, 12.5, theme::win10_text_muted()).flex_1().min_w_0())
+            .child(z.text(*name, 12.5, theme::text_muted()).flex_1().min_w_0())
     });
     let rows = TABS.iter().map(|name| {
         place(z, name, ink)
             .h(z.px(28.))
             .px(z.px(10.))
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .when(*name == FOLDER, |d| {
                 d.bg(here())
-                    .child(z.icon(Icon::Close, 10., theme::win10_text_muted()))
+                    .child(z.icon(Icon::Close, 10., theme::text_muted()))
             })
     });
     let recycle = div()
@@ -411,10 +411,10 @@ fn sidebar(z: &Zoom, tabs: bool) -> Div {
         .flex()
         .items_center()
         .gap(z.px(8.))
-        .rounded(theme::win10_browse_radius())
-        .child(z.icon(Icon::Trash, 14., theme::win10_text_muted()))
+        .rounded(theme::r_8())
+        .child(z.icon(Icon::Trash, 14., theme::text_muted()))
         .child(
-            z.text(t!("recycle.title").into_owned(), 12.5, theme::win10_text_muted())
+            z.text(t!("recycle.title").into_owned(), 12.5, theme::text_muted())
                 .flex_1()
                 .min_w_0(),
         );
@@ -447,7 +447,7 @@ fn sidebar(z: &Zoom, tabs: bool) -> Div {
                 .gap(z.px(22.))
                 .children(
                     [Icon::Settings, Icon::Plus, Icon::Shelf]
-                        .map(|icon| z.icon(icon, 13., theme::win10_text_muted())),
+                        .map(|icon| z.icon(icon, 13., theme::text_muted())),
                 ),
         )
 }
@@ -455,14 +455,14 @@ fn sidebar(z: &Zoom, tabs: bool) -> Div {
 /// Tabs on top, over the folder.
 fn tab_strip(z: &Zoom) -> Div {
     let tabs = TABS.iter().map(|name| {
-        place(z, name, theme::win10_text())
+        place(z, name, theme::text())
             .w(z.px(196.))
             .h(z.px(28.))
             .px(z.px(12.))
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .when(*name == FOLDER, |d| {
                 d.bg(here())
-                    .child(z.icon(Icon::Close, 10., theme::win10_text_muted()))
+                    .child(z.icon(Icon::Close, 10., theme::text_muted()))
             })
     });
     div()
@@ -478,13 +478,13 @@ fn tab_strip(z: &Zoom) -> Div {
                 .px(z.px(10.))
                 .flex()
                 .items_center()
-                .child(z.icon(Icon::Plus, 13., theme::win10_text_muted())),
+                .child(z.icon(Icon::Plus, 13., theme::text_muted())),
         )
 }
 
 /// Up, the path and the folder's buttons.
 fn toolbar(z: &Zoom) -> Div {
-    let ink = theme::win10_text_muted();
+    let ink = theme::text_muted();
     let last = PATH.len() - 1;
     let path = PATH.iter().enumerate().map(|(ix, name)| {
         div()
@@ -493,7 +493,7 @@ fn toolbar(z: &Zoom) -> Div {
             .items_center()
             .gap(z.px(10.))
             .child(
-                z.text(*name, 13., if ix == last { theme::win10_text() } else { ink })
+                z.text(*name, 13., if ix == last { theme::text() } else { ink })
                     .when(ix == last, |d| d.font_weight(theme::FW_STRONG)),
             )
             .child(z.icon(Icon::ChevronRight, 10., ink))
@@ -516,9 +516,9 @@ fn toolbar(z: &Zoom) -> Div {
                 .items_center()
                 .gap(z.px(10.))
                 .overflow_hidden()
-                .rounded(theme::win10_browse_radius())
+                .rounded(theme::r_8())
                 .border_1()
-                .border_color(theme::win10_line())
+                .border_color(theme::line())
                 .bg(theme::win10_list_surface())
                 .children(path),
         )
@@ -639,20 +639,20 @@ fn details(z: &Zoom, shape: Shape, items: &[Entry]) -> Div {
             .gap(z.px(12.))
     };
     let heads = columns.iter().enumerate().map(|(ix, (name, width, _))| {
-        cell(ix, *width, name.clone(), theme::win10_text_muted())
+        cell(ix, *width, name.clone(), theme::text_muted())
             // The name's column starts over the names, not over their icons.
             .when(ix == 0, |d| d.pl(z.px(28.)))
     });
     let rows = ordered(shape, items).into_iter().enumerate().map(|(ix, entry)| {
         row()
             .h(z.px(ROW_H))
-            .when(ix == 3, |d| d.bg(theme::win10_selection(true)))
+            .when(ix == 3, |d| d.bg(theme::selection()))
             .child(entry_icon(entry, z.px(16.)))
             .children(columns.iter().enumerate().map(|(col, (_, width, text))| {
                 let color = if col == 0 {
-                    theme::win10_text()
+                    theme::text()
                 } else {
-                    theme::win10_text_muted()
+                    theme::text_muted()
                 };
                 cell(col, *width, text(shape, entry), color)
             }))
@@ -668,7 +668,7 @@ fn details(z: &Zoom, shape: Shape, items: &[Entry]) -> Div {
                 .h(z.px(28.))
                 .bg(theme::win10_pane_surface())
                 .border_b_1()
-                .border_color(theme::win10_line())
+                .border_color(theme::line())
                 .children(heads),
         )
         .children(rows)
@@ -692,7 +692,7 @@ fn icons(z: &Zoom, shape: Shape, items: &[Entry]) -> Div {
                     .text_center()
                     .text_size(z.px(12.5))
                     .line_height(z.px(17.))
-                    .text_color(theme::win10_text())
+                    .text_color(theme::text())
                     .line_clamp(2)
                     .child(name_of(shape, entry)),
             )

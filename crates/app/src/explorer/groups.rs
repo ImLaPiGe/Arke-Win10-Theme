@@ -1114,7 +1114,7 @@ impl Explorer {
             })
             .gap(theme::s_8())
             .cursor_pointer()
-            .rounded(theme::win10_browse_radius())
+            .rounded(theme::r_8())
             .hover(|s| s.bg(theme::win10_hover()))
             // Windows 10's group header: the label with its count in brackets, plain ink, and a
             // hairline to the right. The chevron that collapses the group shows on hover (or
@@ -1134,7 +1134,7 @@ impl Explorer {
                 div()
                     .flex_none()
                     .text_size(theme::fs_14())
-                    .text_color(theme::win10_text())
+                    .text_color(theme::text())
                     .child(format!("{label} ({count})")),
             )
             .child(
@@ -1142,7 +1142,7 @@ impl Explorer {
                     .flex_1()
                     .h(px(1.))
                     .when(!compact, |d| d.mb(crate::theme::scaled_px(6.)))
-                    .bg(theme::win10_line()),
+                    .bg(theme::line()),
             )
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _: &gpui::MouseDownEvent, _, _| {
                 // Don't start a marquee from a header.

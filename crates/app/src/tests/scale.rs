@@ -276,8 +276,10 @@ fn density_sets_the_gaps_around_the_paper(cx: &mut TestAppContext) {
             (right - px(gap)).abs() < px(0.5),
             "{density:?}: right {right:?}"
         );
+        // Win10 fork: the paper sits flush with the bottom edge (`view.rs` uses
+        // `row_wash_inset`, 0), while the right gap keeps the density's paper gap.
         assert!(
-            (bottom - px(gap)).abs() < px(0.5),
+            (bottom - px(0.)).abs() < px(0.5),
             "{density:?}: bottom {bottom:?}"
         );
         assert_eq!(theme::paper_gap(), px(gap), "{density:?}");

@@ -185,7 +185,7 @@ impl Explorer {
                 .overflow_hidden()
                 .bg(theme::win10_pane_surface())
                 .text_size(theme::fs_12())
-                .text_color(theme::win10_text_muted())
+                .text_color(theme::text_muted())
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, event: &MouseDownEvent, window, cx| {

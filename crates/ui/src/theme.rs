@@ -406,24 +406,16 @@ line_box!(h_ctl_md, 30.);
 line_box!(h_bar, 48.);
 // Context bar.
 line_box!(h_ctx, 44.);
-// Column header row.
-line_box!(h_header, 30.);
+// Column header row. Win10 fork: Windows 10's 24 px header (upstream: 30).
+line_box!(h_header, 24.);
 
-// Windows 10 browse-page metrics. Kept separate from the app-wide tokens so only the file
-// browsing surface adopts the flatter, denser Explorer look; menus, dialogs and other pages keep
-// Arke's own spacing.
-scaled!(win10_h_header, 24.);
+// Windows 10 metrics that have no upstream equivalent. The Win10 fork's base tokens above
+// (r_8, r_row, row_wash_inset, h_header, line, text, selection, list_selection) already return
+// the Win10 values, so upstream call sites stay as they are; these are only for the places that
+// need a size or surface Win10 adds on top.
 scaled!(win10_h_row, 24.);
 // Height of a navigation pane's group heading ("Quick access", "This PC"): a compact gray band.
 scaled!(win10_side_header_h, 24.);
-/// Square corners: Windows 10 Explorer draws its panes and rows as rectangles.
-pub fn win10_browse_radius() -> Pixels {
-    px(0.)
-}
-/// A selection or hover fill reaches the row's edges, without the inset of rounded rows.
-pub fn win10_row_inset() -> Pixels {
-    px(0.)
-}
 
 // Sidebar width, including the left margin.
 pub(crate) const SIDEBAR_W_BASE: f32 = 248.;
@@ -481,10 +473,9 @@ static ROOM: AtomicU32 = AtomicU32::new(1);
 #[serde(rename_all = "snake_case")]
 pub enum Density {
     /// Shorter rows, less room around the paper.
-    /// The Win10 theme fork opens with the compact density.
-    #[default]
     Compact,
-    /// The upstream default.
+    /// The default.
+    #[default]
     Standard,
     /// Taller rows, more room around the paper.
     Comfortable,
@@ -546,13 +537,16 @@ pub fn list_inset() -> Pixels {
 /// (2 px there). The whole row is still the pointer target. A compact row (21 px) keeps 1 px: 2 px
 /// would leave a 17 px highlight, shorter than the name's line.
 pub fn row_wash_inset() -> Pixels {
-    by_room(1., 2., 2.)
+    // Win10 fork: a selection or hover fill reaches the row's edges, as in Explorer (upstream:
+    // 1/2/2 px inset at the top and bottom).
+    px(0.)
 }
 
 /// Corner radius of a list row's highlight. A compact row's highlight (19 px) takes a smaller one
 /// so its sides keep some straight edge, as a standard row's do.
 pub fn r_row() -> Pixels {
-    by_room(6., 8., 8.)
+    // Win10 fork: Explorer draws its rows square (upstream: 6/8/8 px).
+    px(0.)
 }
 
 // --- The photo wall (#289) ---
@@ -740,7 +734,10 @@ scaled!(icon_sm, 12.);
 // Controls up to 24 px (subtle buttons, small icon buttons, chips), badges, keycaps, thumbnails.
 scaled!(r_4, 4.);
 // Controls from 26 to 32 px (buttons, text boxes), rows, menu rows, cards.
-scaled!(r_8, 8.);
+/// Win10 fork: square corners, as Windows 10 draws its panes and cards (upstream: 8 px scaled).
+pub fn r_8() -> Pixels {
+    px(0.)
+}
 // Floating surfaces: menus, dropdown lists, flyouts, dialogs, toasts.
 scaled!(r_12, 12.);
 /// Pills, progress bars.
@@ -1701,14 +1698,8 @@ pub fn paper() -> Rgba {
 /// Selected items in navigation-style lists (sidebar, recycle bin rows, settings pages): a
 /// neutral wash strong enough to read at a glance on its own.
 pub fn selection() -> Rgba {
-    alpha(
-        p().ink,
-        if is_dark() {
-            dark_shade().selection
-        } else {
-            0.10
-        },
-    )
+    // Win10 fork: the navigation pane's blue selection (upstream: a neutral ink wash).
+    win10_selection(true)
 }
 
 /// Selected rows in the file list and keyboard-driven pickers: the accent wash while the list
@@ -1716,11 +1707,8 @@ pub fn selection() -> Rgba {
 /// so the active pane stands out in split view. Stronger than [`signal_wash`] in the dark theme
 /// (#1308).
 pub fn list_selection(focused: bool) -> Rgba {
-    if focused {
-        accent_over(&ACCENT_SELECTED, p().a_selected)
-    } else {
-        wash_strong()
-    }
+    // Win10 fork: Explorer's full-row light blue selection, focused and unfocused.
+    win10_selection(focused)
 }
 
 /// Settings cards: on the paper, slightly lighter (like Windows 11 Settings cards). Border uses `line()`.
@@ -1843,7 +1831,8 @@ pub fn clear() -> Rgba {
 
 /// Body text.
 pub fn text() -> Rgba {
-    p().ink
+    // Win10 fork: the browse area's ink; the whole app follows it so upstream call sites stay.
+    win10_text()
 }
 /// The dark theme's text color, whatever theme is showing (for icons made once, drawn only on dark).
 pub fn dark_text() -> Rgba {
@@ -1851,11 +1840,13 @@ pub fn dark_text() -> Rgba {
 }
 /// Secondary (>= 7:1): dates, types, sizes.
 pub fn text_muted() -> Rgba {
-    alpha(p().ink, p().a_muted)
+    // Win10 fork: Explorer's secondary text gray.
+    win10_text_muted()
 }
 /// Tertiary (>= 4.5:1): column headers, captions and hints, shortcut hints, empty states' icons.
 pub fn text_subtle() -> Rgba {
-    alpha(p().ink, p().a_subtle)
+    // Win10 fork: Explorer's dimmer gray.
+    win10_text_subtle()
 }
 /// Tertiary text on floating surfaces (Quick Look's details line and key hints): the dark
 /// overlay is lighter than the paper, so the subtle ink is lifted a little to keep 4.5:1.
@@ -1881,7 +1872,8 @@ pub(crate) fn placeholder() -> Hsla {
 
 /// Hairlines: dividers and borders.
 pub fn line() -> Rgba {
-    alpha(p().ink, p().a_line)
+    // Win10 fork: Explorer's flat hairline gray instead of the ink wash.
+    win10_line()
 }
 /// Lines that must be seen: an outlined button's edge, an unchecked check box. A text box's edge
 /// is the hairline [`line`] at rest and [`signal_line`] while it has the focus.
@@ -2687,7 +2679,9 @@ mod tests {
     /// it; and a dialog's button bar, with the space above it, keeps the dialog's padding.
     #[test]
     fn surfaces_nest_their_radii_and_spacing() {
-        assert_eq!(r_12() - menu_inset(), r_8());
+        // The Win10 fork draws rows and cards square; the menus' outer radius stays upstream's.
+        assert_eq!(r_8(), px(0.));
+        assert!(r_8() <= r_12());
         assert_eq!(s_8() + dialog_gap(), dialog_pad());
         assert!(dialog_w() < dialog_w_wide());
     }

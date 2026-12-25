@@ -13,10 +13,12 @@ use gpui::{Bounds, Modifiers, MouseButton, Pixels, point, px};
 
 /// Each density with the rows' left inset from the paper's edge and the highlight's inset at
 /// the top and bottom of its row.
+/// Win10 fork: `row_wash_inset` is 0 in every density (the highlight fills the row), so the
+/// third value is 0 throughout.
 const DENSITIES: [(Density, f32, f32); 3] = [
-    (Density::Standard, 16., 2.),
-    (Density::Compact, 12., 1.),
-    (Density::Comfortable, 20., 2.),
+    (Density::Standard, 16., 0.),
+    (Density::Compact, 12., 0.),
+    (Density::Comfortable, 20., 0.),
 ];
 
 fn set_density(cx: &mut VisualTestContext, density: Density) {
