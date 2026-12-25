@@ -113,7 +113,9 @@ pub fn mostly_media(entries: &[Entry]) -> bool {
 pub fn kind_for_extension(ext: &str) -> FileKind {
     match ext {
         "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico"
-        | "cur" | "svg" | "heic" | "heif" | "avif" | "jxl" | "psd" => FileKind::Image,
+        | "cur" | "svg" | "heic" | "heif" | "avif" | "jxl" | "jxr" | "wdp" | "psd" => {
+            FileKind::Image
+        }
         // Camera raw files (#333), shown by the preview they carry.
         ext if crate::raw::is_raw_extension(ext) => FileKind::Image,
         "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "flv" | "m4v" | "mpg" | "mpeg" => {
@@ -332,6 +334,10 @@ pub fn kind_of_content(head: &[u8]) -> FileKind {
     }
     // JPEG XL's container; a bare codestream starts with two bytes, too few to tell it from text.
     if at(0, b"\0\0\0\x0cJXL \r\n\x87\n") {
+        return FileKind::Image;
+    }
+    // JPEG XR (`.jxr`, `.wdp`): its TIFF-like signature.
+    if at(0, b"II\xbc\x01") || at(0, b"MM\x01\xbc") {
         return FileKind::Image;
     }
     if at(0, b"%PDF-") {
@@ -582,9 +588,11 @@ fn is_decodable_image_extension(ext: &str) -> bool {
 /// Whether `ext` (lowercase, no dot) is a picture format Arke has no decoder for, so only Windows
 /// can make its thumbnail and preview: through the provider registered for it (the Store's image
 /// extensions, or a program that installs one), as File Explorer does (#1392). JPEG XL is one of
-/// them (#1657), whose size Arke does read from the file's start ([`is_jxl_extension`]).
+/// them (#1657), whose size Arke does read from the file's start ([`is_jxl_extension`]). JPEG XR
+/// (`.jxr`, `.wdp`) is decoded by the JPEG XR codec Windows ships; this fork asks Windows for it
+/// the same way (the Win10 theme fork's addition, not upstream's).
 pub fn is_shell_image_extension(ext: &str) -> bool {
-    matches!(ext, "heic" | "heif" | "avif") || is_jxl_extension(ext)
+    matches!(ext, "heic" | "heif" | "avif" | "jxr" | "wdp") || is_jxl_extension(ext)
 }
 
 /// Whether `ext` (lowercase, no dot) is JPEG XL, whose pixel size `arke_core::photo_header` reads
@@ -1189,11 +1197,12 @@ mod tests {
         assert!(!can_shell_image_thumbnail(&heic_offline));
     }
 
-    /// HEIC, HEIF and AVIF are pictures Arke can't decode: Windows is asked for them (#1392), and
-    /// never for the formats Arke draws itself, so those aren't slowed by a second attempt.
+    /// HEIC, HEIF, AVIF and JPEG XR (JXR/WDP) are pictures Arke can't decode: Windows is asked for
+    /// them (#1392), and never for the formats Arke draws itself, so those aren't slowed by a
+    /// second attempt.
     #[test]
     fn undecodable_pictures_ask_windows() {
-        for name in ["a.heic", "B.HEIF", "c.avif"] {
+        for name in ["a.heic", "B.HEIF", "c.avif", "d.jxr", "E.WDP"] {
             let entry = file(name, 1000);
             assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
             assert!(can_shell_image_thumbnail(&entry), "{name}");
@@ -1240,6 +1249,22 @@ mod tests {
         let container = b"\0\0\0\x0cJXL \r\n\x87\n\0\0\0\x14ftypjxl \0\0\0\0jxl ";
         assert_eq!(kind_of_content(container), FileKind::Image);
         assert_ne!(kind_of_content(b"\xff\x0a"), FileKind::Image);
+    }
+
+    /// JPEG XR (`.jxr`, `.wdp`) is decoded by the codec Windows ships: Windows makes its thumbnail
+    /// and preview, as for HEIC and JPEG XL (this fork's addition).
+    #[test]
+    fn jpeg_xr_is_a_picture_windows_decodes() {
+        for name in ["a.jxr", "B.JXR", "c.wdp", "D.WDP"] {
+            let entry = file(name, 1000);
+            assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
+            assert!(can_shell_image_thumbnail(&entry), "{name}");
+            assert!(!can_thumbnail(&entry), "{name}: Arke has no decoder");
+            assert!(!can_oversized_thumbnail(&entry), "{name}: not asked twice");
+            assert!(!can_read_photo_header(&entry), "{name}: no header reader");
+        }
+        assert_eq!(kind_of_content(b"II\xbc\x01\x00\x10"), FileKind::Image);
+        assert_eq!(kind_of_content(b"MM\x01\xbc\x00\x10"), FileKind::Image);
     }
 
     #[test]
