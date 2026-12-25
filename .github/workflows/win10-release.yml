@@ -31,13 +31,20 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          notes="release-notes-win10-theme-0.15.md"
-          sed -i "s#](release-notes-win10-theme-0.15.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.en.md)#" "$notes"
-          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.0）"
+          notes="release-notes-win10-theme-0.15.2.md"
+          sed -i "s#](release-notes-win10-theme-0.15.2.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.2.en.md)#" "$notes"
+          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.0 · Win10 外观打磨）"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --title "$title" --notes-file "$notes"
           else
             gh release create "$tag" --title "$title" --notes-file "$notes"
           fi
           gh release upload "$tag" Arke-Win10-Theme.exe --clobber
+          # This fork keeps only the latest Win10 release: withdraw earlier ones and their tags.
+          for old in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            if [ "$old" != "$tag" ] && [[ "$old" == v*-win10.* ]]; then
+              echo "withdrawing $old"
+              gh release delete "$old" --yes --cleanup-tag || true
+            fi
+          done
           gh release view "$tag" --json name,tagName,url,assets

@@ -6,7 +6,7 @@
 社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 0.15.0（<code>b5cf70eb</code>）开发，不是原版 Arke</p>
 
 <p align="center">
-  <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
+  <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0">
 </p>
@@ -27,7 +27,7 @@
 
 ## 下载
 
-**[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.1)**（0.15.0，约 62 MB，单文件绿色版）
+**[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2)**（0.15.0，约 62 MB，单文件绿色版）
 
 双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
 
@@ -62,7 +62,7 @@ cargo build -p arke-app --features windowed --release
 
 **A community fork of [Arke](https://github.com/Koimsurai/Arke) that gives it the look and feel of Windows 10 File Explorer — not the original Arke.** Based on upstream Arke 0.15.0 (`b5cf70eb`).
 
-[⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.1) (0.15.0, about 62 MB, single portable exe, no Rust needed).
+[⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2) (0.15.0, about 62 MB, single portable exe, no Rust needed).
 
 ## What changed
 
