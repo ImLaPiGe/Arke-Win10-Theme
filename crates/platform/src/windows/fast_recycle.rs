@@ -404,6 +404,11 @@ impl Batch {
         };
         let progress = self.progress.as_deref();
         let stop = || progress.is_some_and(|p| p.cancel.load(Ordering::Relaxed));
+        // Cancelled while the batch was going through its items: nothing more is moved to the
+        // bin; the engine takes the item and stops as cancelled.
+        if stop() {
+            return Outcome::UNMEASURED;
+        }
         let Some(drive) = self
             .drives
             .entry(root.clone())
@@ -486,7 +491,7 @@ impl Batch {
             }
         }
         let started = std::time::Instant::now();
-        drive.add(&placed, size);
+        drive.add(&placed, size, &stop);
         self.steps.lap(Step::Count, started);
         self.steps.items += 1;
         self.moved.push((path.to_path_buf(), is_dir));
@@ -639,8 +644,9 @@ impl Drive {
     }
 
     /// The item [`place`] moved here (`size` bytes) is in the bin: counted, and if that took the
-    /// bin over its maximum, older items are deleted for good until it fits.
-    fn add(&mut self, placed: &Placed, size: u64) {
+    /// bin over its maximum, older items are deleted for good until it fits. `stop` (the delete
+    /// was cancelled) ends making room at once: a cancelled delete doesn't keep emptying the bin.
+    fn add(&mut self, placed: &Placed, size: u64, stop: &dyn Fn() -> bool) {
         let name = placed
             .info
             .file_name()
@@ -655,15 +661,16 @@ impl Drive {
         self.mine_bytes = self.mine_bytes.saturating_add(size);
         self.mine.insert(name);
         let need = self.used.saturating_sub(max_bytes(self.max_mb));
-        // Room is made only from a total checked against the bin's folder (#1163).
-        if need == 0 || self.used_checked != Some(true) {
+        // Room is made only from a total checked against the bin's folder (#1163), and not
+        // once the delete was cancelled.
+        if need == 0 || self.used_checked != Some(true) || stop() {
             return;
         }
         let bin = &self.bin;
         let evicted = self
             .evictor
             .get_or_insert_with(|| Evictor::new(tracker().candidates(bin)))
-            .evict(need, &self.mine, |c| delete_for_good(bin, c));
+            .evict(need, &self.mine, stop, |c| delete_for_good(bin, c));
         self.used = self.used.saturating_sub(evicted.bytes);
         self.evicted.absorb(evicted);
     }

@@ -523,6 +523,17 @@ impl Sidebar {
         let open = self.props.recycle_open;
         let menu = recycle_menu(cx);
         let bin_icon = crate::recycle_bin::bin_icon(cx);
+        // The system's own Recycle Bin icon, empty or full, when those are chosen over Arke's.
+        let bin_held = matches!(bin_icon, Icon::TrashFull);
+        let bin_size = theme::icon();
+        let arke_bin = move || {
+            svg()
+                .path(bin_icon.path())
+                .size(bin_size)
+                .flex_none()
+                .text_color(theme::text_muted())
+                .into_any_element()
+        };
         let row_menu = menu.clone();
         let row = div()
             .id("open-recycle")
@@ -558,12 +569,13 @@ impl Sidebar {
                     .debug_selector(move || format!("sidebar-bin {bin_icon:?}"))
                     .flex_none()
                     .child(
-                        svg()
+                        div()
                             .debug_selector(|| "recycle-icon".to_owned())
-                            .path(bin_icon.path())
-                            .size(theme::icon())
-                            .flex_none()
-                            .text_color(theme::text_muted()),
+                            .child(crate::system_look::icon(
+                                || crate::shell::SystemIcon::RecycleBin { full: bin_held },
+                                bin_size,
+                                arke_bin,
+                            )),
                     ),
             )
             .child(

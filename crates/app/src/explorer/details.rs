@@ -460,7 +460,6 @@ impl Explorer {
         // Not a place to sort by where the folder can't be (a server has no created time).
         let sort_column = col.sort_column().filter(|c| self.sort_offered(*c));
         let key = sort_column.and_then(|c| self.sort.key_of(c));
-        let primary = key.is_some_and(|(ix, _)| ix == 0);
         let several = self.sort.key_count() > 1;
         // Sort direction: small arrow from the same icon set (up for ascending), and the key's
         // place when sorting by more than one column.
@@ -493,8 +492,8 @@ impl Explorer {
             .h_full()
             .items_center()
             .gap(theme::s_4())
+            // Explorer's headers stay regular weight; the sorted column is told by its arrow.
             .when(key.is_some(), |d| d.text_color(theme::win10_text()))
-            .when(primary, |d| d.font_weight(theme::FW_STRONG))
             .child(div().min_w_0().truncate().child(label.clone()))
             .children(arrow)
             .children(place)

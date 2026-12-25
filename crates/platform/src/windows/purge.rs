@@ -199,6 +199,24 @@ pub(crate) fn purge_bin(
     items: &[BinItem],
     progress: &OpProgress,
 ) -> Result<OpOutcome, PlatformError> {
+    purge_bin_with(items, progress, Patience::bin())
+}
+
+/// [`purge_bin`] for making room in the bin before a delete: an item something holds fails at
+/// once instead of being waited for (`Patience::none`), so the next older item is tried without
+/// a pause and one that can't go right now doesn't hold up the delete.
+pub(crate) fn purge_bin_now(
+    items: &[BinItem],
+    progress: &OpProgress,
+) -> Result<OpOutcome, PlatformError> {
+    purge_bin_with(items, progress, Patience::none())
+}
+
+fn purge_bin_with(
+    items: &[BinItem],
+    progress: &OpProgress,
+    patience: Patience,
+) -> Result<OpOutcome, PlatformError> {
     if let Some(stray) = items.iter().find(|item| !bin_entry(&item.data)) {
         return Err(PlatformError::Missing {
             name: stray.data.display().to_string(),
@@ -211,7 +229,6 @@ pub(crate) fn purge_bin(
     let mut cancelled = false;
     let mut partial = None;
     // Waits for files the shell or a scanner still holds, over the whole bin at most (#899).
-    let patience = Patience::bin();
     let pace = walk::Pace::default();
     for (ix, item) in items.iter().enumerate() {
         let data = arke_core::path::verbatim(&item.data);

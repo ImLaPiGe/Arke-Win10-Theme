@@ -429,7 +429,10 @@ fn a_default_folder_taken_off_comes_back_from_the_heading(cx: &mut TestAppContex
     let rows = side_menus::labels(cx).expect("the heading's menu");
     assert!(!rows.contains(&add_back), "{rows:?}");
     cx.simulate_keystrokes("escape");
-    change(cx, |st| st.favorites = Some(vec![p("a")]));
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a")]);
+        st.pinned.clear();
+    });
     refresh(cx);
     side_menus::right_click(cx, "pin-list-label");
     side_menus::pick(cx, &add_back);
@@ -1065,6 +1068,7 @@ fn a_row_picked_up_under_tiles_scrolled_away_stays_put(cx: &mut TestAppContext) 
     change(cx, |st| {
         st.favorites = Some(vec![p("a"), p("b"), p("c")]);
         st.pinned = vec![p("d"), p(LONG)];
+        st.density = crate::settings::Density::Standard;
     });
     cx.simulate_resize(gpui::size(px(1200.), px(360.)));
     refresh(cx);
@@ -1418,6 +1422,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
     change(cx, |st| {
         st.favorites = Some(vec![p("a"), p("b")]);
         st.pinned = vec![p("c"), PathBuf::from(r"C:\w")];
+        st.density = crate::settings::Density::Standard;
     });
     refresh(cx);
     // `C:\w` opened in the list, so its folder `d` has a row in the tree. Before any menu is

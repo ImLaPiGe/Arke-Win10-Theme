@@ -2001,6 +2001,7 @@ impl Shell for WinShell {
         match of {
             SystemIcon::Folder => icons::folder(px),
             SystemIcon::Known(folder) => icons::known_folder(known_folder_id(*folder), px),
+            SystemIcon::RecycleBin { full } => icons::recycle_bin(*full, px),
             SystemIcon::Type(ext) => icons::of_type(ext, px),
             // Asked about a drive that isn't connected, the shell may look for its server; Arke's
             // own icon has the cross for it (#1972).

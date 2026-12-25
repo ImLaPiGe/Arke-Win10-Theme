@@ -14,6 +14,14 @@ use crate::folder_views::FolderViewStore;
 use crate::media::MediaKey;
 use crate::settings::SettingsStore;
 
+fn use_standard_density(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.density = crate::theme::Density::Standard, cx);
+        });
+    });
+}
+
 fn sep(parts: &[&str]) -> String {
     parts.join(&arke_core::tree::SEP.to_string())
 }
@@ -1022,6 +1030,8 @@ fn rename_box_shows_the_name_in_every_view(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\r");
     wait_until(cx, &view, "load", loaded(r"C:\r"));
+    // Geometry assertions below are written for the standard density.
+    use_standard_density(cx);
     for keys in [
         "",
         "ctrl-shift-1",
@@ -1083,6 +1093,8 @@ fn the_rename_box_under_an_icon_wraps_and_grows(cx: &mut TestAppContext) {
     apply_to_fake_fs(&fs, &shell);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
+    // Geometry assertions below are written for the standard density.
+    use_standard_density(cx);
     let rows = |cx: &mut gpui::VisualTestContext| {
         view.update(cx, |v, cx| {
             v.renaming

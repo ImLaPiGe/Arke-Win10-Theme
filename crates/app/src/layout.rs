@@ -509,17 +509,12 @@ pub(crate) fn fits_foot(item: Item) -> bool {
 }
 
 /// The sections in the sidebar's bottom row, beside Settings and the workspaces, hidden ones too.
-/// Until one is moved ([`move_foot`]): those right under the favorites in the order arranged,
-/// which is where they were before the row had them; one the user had put elsewhere stays there.
+/// Until one is moved ([`move_foot`]): this Win10 theme fork starts with the Shelf alone there and
+/// keeps the Recycle Bin as a labelled row under the favorites, as Windows Explorer does; once a
+/// section is moved, the row keeps what the user put in it.
 pub(crate) fn foot(s: &Settings) -> Vec<Item> {
     let here: Vec<Item> = s.sidebar_foot.as_ref().map_or_else(
-        || {
-            (order(Region::Sidebar, s).into_iter())
-                .skip_while(|i| *i != Item::Favorites)
-                .skip(1)
-                .take_while(|i| fits_foot(*i))
-                .collect()
-        },
+        || vec![Item::Shelf],
         |keys| {
             FOOT.into_iter()
                 .filter(|i| keys.iter().any(|k| k == i.key()))
@@ -1039,43 +1034,37 @@ mod tests {
     #[test]
     fn the_shelf_and_the_bin_go_to_the_bottom_row() {
         let mut s = Settings::default();
-        assert_eq!(foot(&s), [Item::Shelf, Item::RecycleBin]);
-        assert!(!sections(&s).iter().any(|i| fits_foot(*i)));
-        // The favorites moved past This PC: the two stay in the row.
+        // This fork starts with only the Shelf in the bottom row; the Recycle Bin is a row
+        // under the favorites.
+        assert_eq!(foot(&s), [Item::Shelf]);
+        assert!(sections(&s).contains(&Item::RecycleBin));
+        assert!(!sections(&s).contains(&Item::Shelf));
+        // The favorites moved past This PC: the foot keeps its default.
         let shown = sections(&s);
         move_among(&mut s, Item::Favorites, &shown, KeyMove::Later).expect("moves");
-        assert_eq!(foot(&s), [Item::Shelf, Item::RecycleBin]);
-        assert_eq!(
-            sections(&s),
-            [
-                Item::Home,
-                Item::ThisPc,
-                Item::Favorites,
-                Item::Network,
-                Item::Tabs
-            ]
-        );
-        // One moved to the list, then back: as before.
-        let before = s.clone();
+        assert_eq!(foot(&s), [Item::Shelf]);
+        assert!(sections(&s).contains(&Item::RecycleBin));
+        // One moved to the list, then back.
         assert!(move_foot(&mut s, Item::Shelf, false));
-        assert!(!move_foot(&mut s, Item::Shelf, false), "it is there");
-        assert_eq!(foot(&s), [Item::RecycleBin]);
+        assert!(!move_foot(&mut s, Item::Shelf, false), "it is out");
+        assert!(foot(&s).is_empty());
         assert!(sections(&s).contains(&Item::Shelf));
         assert!(move_foot(&mut s, Item::Shelf, true));
-        assert_eq!(foot(&s), foot(&before));
+        assert_eq!(foot(&s), [Item::Shelf]);
         assert!(
             !move_foot(&mut s, Item::Network, true),
             "no room for a list"
         );
-        // Reset, and back.
-        move_foot(&mut s, Item::RecycleBin, false);
+        // Put the bin in the row too, then reset brings the fork's default back.
+        assert!(move_foot(&mut s, Item::RecycleBin, true));
+        assert_eq!(foot(&s), [Item::Shelf, Item::RecycleBin]);
         let moved = reset(&mut s, Area::Sidebar);
         assert!(is_builtin(Area::Sidebar, &s));
-        assert_eq!(foot(&s), [Item::Shelf, Item::RecycleBin]);
-        moved.restore(&mut s);
         assert_eq!(foot(&s), [Item::Shelf]);
-        // Arranged before there was a bottom row: the bin the user moved to the end stays there
-        // (#1028), the Shelf still under the favorites goes to the row.
+        moved.restore(&mut s);
+        assert_eq!(foot(&s), [Item::Shelf, Item::RecycleBin]);
+        // Arranged before there was a bottom row: the bin stays where the user put it, the
+        // Shelf still goes to the row.
         let old = Settings {
             sidebar_order: ["home", "favorites", "shelf", "this_pc", "recycle_bin"]
                 .map(str::to_owned)

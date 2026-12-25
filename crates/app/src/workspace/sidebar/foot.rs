@@ -400,9 +400,16 @@ impl Sidebar {
             Shape::Rail => ("rail-recycle", "rail-bin"),
         };
         let key = SharedString::from("foot-recycle");
+        // The system's own Recycle Bin icon, empty or full, when those are chosen over Arke's.
+        let held = matches!(bin, Icon::TrashFull);
+        let size = self.swollen(&key, theme::icon(), cx);
         let icon = div()
             .debug_selector(move || format!("{name} {bin:?}"))
-            .child(sized(bin, self.swollen(&key, theme::icon(), cx), open))
+            .child(crate::system_look::icon(
+                || crate::shell::SystemIcon::RecycleBin { full: held },
+                size,
+                move || sized(bin, size, open),
+            ))
             .into_any_element();
         let landing = landing(&key, cx);
         let label = SharedString::from(t!("recycle.title").into_owned());

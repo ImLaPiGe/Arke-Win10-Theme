@@ -1087,6 +1087,8 @@ impl Explorer {
         let on_chevron = label.clone();
         let on_double = label.clone();
         let height = height.unwrap_or_else(|| self.row_height());
+        let compact = height < theme::h_row_tight();
+        let hover_group = SharedString::from(format!("group-hdr-{row}"));
         div()
             .id(("group-header", row))
             .a11y_lazy(gpui::Role::Heading, || format!("{label} ({count})"))
@@ -1101,9 +1103,10 @@ impl Explorer {
             .h(height)
             .px(theme::s_12())
             .flex()
+            .group(hover_group.clone())
             // In a compact row there is no room to sit the heading low: centered instead.
             .map(|d| {
-                if height < theme::h_row_tight() {
+                if compact {
                     d.items_center()
                 } else {
                     d.items_end().pb(theme::s_6())
@@ -1111,26 +1114,36 @@ impl Explorer {
             })
             .gap(theme::s_8())
             .cursor_pointer()
-            .rounded(theme::r_8())
-            .hover(|s| s.bg(theme::wash()))
-            .child(Self::group_chevron(row, on_chevron, collapsed, cx))
-            // A heading, not a caption: item size, semibold, full ink.
+            .rounded(theme::win10_browse_radius())
+            .hover(|s| s.bg(theme::win10_hover()))
+            // Windows 10's group header: the label with its count in brackets, plain ink, and a
+            // hairline to the right. The chevron that collapses the group shows on hover (or
+            // while collapsed), not normally.
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .when(!collapsed, |d| {
+                        d.invisible()
+                            .group_hover(hover_group.clone(), gpui::Styled::visible)
+                    })
+                    .child(Self::group_chevron(row, on_chevron, collapsed, cx)),
+            )
             .child(
                 div()
                     .flex_none()
                     .text_size(theme::fs_14())
-                    .font_weight(theme::FW_STRONG)
-                    .text_color(theme::text())
-                    .child(label),
+                    .text_color(theme::win10_text())
+                    .child(format!("{label} ({count})")),
             )
             .child(
                 div()
-                    .flex_none()
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_subtle())
-                    .child(arke_core::format::format_count(count)),
+                    .flex_1()
+                    .h(px(1.))
+                    .when(!compact, |d| d.mb(crate::theme::scaled_px(6.)))
+                    .bg(theme::win10_line()),
             )
-            .child(div().flex_1().h(px(1.)).mb(crate::theme::scaled_px(6.)).bg(theme::line()))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _: &gpui::MouseDownEvent, _, _| {
                 // Don't start a marquee from a header.
                 this.press.row = true;

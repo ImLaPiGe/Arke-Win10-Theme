@@ -569,6 +569,7 @@ fn columns_fit_beside_the_preview_pane(cx: &mut TestAppContext) {
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     change_settings(cx, |st| {
+        st.density = crate::theme::Density::Standard;
         st.remember_folder_views = false;
         st.preview_pane = true;
         st.preview_width = Some(336);

@@ -194,8 +194,8 @@ pub(in crate::workspace) fn section_label(
         .flex()
         .items_center()
         .px(theme::s_8())
-        // Windows 10's navigation groups are compact gray bands with plain dark text, not a
-        // colored icon and a large Files-style heading.
+        // Gray bands behind the navigation pane's group titles, with plain bold dark text, as
+        // asked for this Win10 theme fork.
         .text_size(theme::fs_13())
         .font_weight(theme::FW_STRONG)
         .text_color(theme::win10_text())

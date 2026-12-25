@@ -6,7 +6,7 @@
 //! The page itself is in `home.rs`; this handles open/close, the top bar, and yielding on navigation.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 use std::collections::HashMap;
@@ -105,16 +105,37 @@ impl super::sidebar::Sidebar {
             })
             .flex()
             .items_center()
-            .rounded(theme::r_8())
+            .rounded(theme::win10_browse_radius())
             .cursor_pointer()
-            .when(open, |d| d.bg(theme::selection()))
-            .when(!open, |d| d.hover(|s| s.bg(theme::wash())))
-            // The look of the sections' headings under it.
-            .child(super::sidebar::section_label(
-                "open-home",
-                Icon::KfHome,
-                t!("home.title").into_owned(),
-            ))
+            .when(open, |d| d.bg(theme::win10_selection(true)))
+            .when(!open, |d| d.hover(|s| s.bg(theme::win10_hover())))
+            // Explorer's navigation pane top: the house in its own colors and the name, a plain
+            // row, not a gray heading band.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(theme::h_row_side())
+                    .pl(theme::s_8())
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_8())
+                    .text_size(theme::fs_14())
+                    .text_color(theme::win10_text())
+                    // Arke's own outline house, in the orange Arke gives Home (its place color),
+                    // as in the fork's earlier look.
+                    .child(
+                        svg()
+                            .path(Icon::KfHome.path())
+                            .flex_none()
+                            .size(theme::icon())
+                            .text_color(
+                                theme::place_colors(Icon::KfHome)
+                                    .map_or_else(theme::win10_text_muted, |c| c.deep),
+                            ),
+                    )
+                    .child(t!("home.title").into_owned()),
+            )
             .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                 // Home while it is shown stays: closing it would close the tab that was
                 // opened for it (#581), and File Explorer's Home doesn't toggle either.

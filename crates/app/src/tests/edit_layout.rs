@@ -241,19 +241,20 @@ fn the_shelf_goes_where_it_is_let_go(cx: &mut TestAppContext) {
         shelf.zip(this_pc).is_some_and(|(s, p)| s.abs_diff(p) == 1),
         "it went next to This PC: {order:?}"
     );
-    assert_eq!(crate::layout::foot(&current(cx)), [Item::RecycleBin]);
+    assert_eq!(
+        crate::layout::foot(&current(cx)),
+        Vec::<Item>::new(),
+        "the Shelf left the bottom row"
+    );
 
     // Let go on the bottom row, it is back in it.
     edit(cx);
-    hold(cx, "layout-piece-shelf", "layout-piece-recycle_bin");
-    let at = bounds(cx, "layout-piece-recycle_bin").center();
+    hold(cx, "layout-piece-shelf", "layout-region-foot");
+    let at = bounds(cx, "layout-region-foot").center();
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
     click(cx, "layout-done");
-    assert_eq!(
-        crate::layout::foot(&current(cx)),
-        [Item::Shelf, Item::RecycleBin]
-    );
+    assert_eq!(crate::layout::foot(&current(cx)), [Item::Shelf]);
 }
 
 /// #1262, #1258: the drives under This PC are arranged here too, by dragging or with Shift+Alt

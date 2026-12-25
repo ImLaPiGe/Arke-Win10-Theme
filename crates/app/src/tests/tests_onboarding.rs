@@ -238,7 +238,13 @@ fn get_started_keeps_the_default_favorites(cx: &mut TestAppContext) {
     });
     first_run(cx);
     click(cx, "welcome-skip");
-    assert_eq!(settings(cx).favorites, None, "the default tiles stay");
+    let s = settings(cx);
+    assert_eq!(
+        s.favorites,
+        Some(Vec::new()),
+        "the default favorites are list rows"
+    );
+    assert!(!s.pinned.is_empty(), "the default folders stay as rows");
 }
 
 /// Esc leaves the page changing nothing: the tab shows its folder, and the page isn't offered

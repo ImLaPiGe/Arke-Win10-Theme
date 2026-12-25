@@ -84,7 +84,10 @@ fn home_lists_the_sidebar_favorites(cx: &mut TestAppContext) {
     refresh(cx);
     assert_eq!(listed(&ws, cx), [(p("b"), "b".to_owned())]);
 
-    change(cx, |st| st.favorites = Some(Vec::new()));
+    change(cx, |st| {
+        st.favorites = Some(Vec::new());
+        st.pinned.clear();
+    });
     refresh(cx);
     assert!(listed(&ws, cx).is_empty(), "no favorites, no cards");
 }
@@ -104,6 +107,7 @@ fn home_keeps_its_cards_when_the_sidebar_lists_the_favorites(cx: &mut TestAppCon
     wait_until(cx, &view, "load", loaded(r"C:\w"));
     change(cx, |st| {
         st.favorites = Some(vec![p("a"), p("b")]);
+        st.pinned.clear();
         st.pin_file(&p("notes.txt"));
     });
     open_home(cx, false);

@@ -870,6 +870,8 @@ pub(crate) enum SystemIcon {
     /// An ordinary folder.
     Folder,
     Known(KnownFolder),
+    /// The Recycle Bin: Windows' empty one, or the full one when `full` (it holds something).
+    RecycleBin { full: bool },
     /// Files with this extension (lowercase, no dot; empty for none).
     Type(String),
     /// The drive with this root.

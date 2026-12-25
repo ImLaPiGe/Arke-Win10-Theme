@@ -376,10 +376,17 @@ line_box!(h_row_tight, 28.);
 // List row height (comfortable).
 line_box!(h_row_comfortable, 40.);
 
-/// Sidebar rows (folders, places, tabs, the Shelf, Home and Settings): compact rows in compact
-/// density (#438), the standard height otherwise. Section headings keep [`h_row`].
+/// Sidebar rows (folders, places, tabs, the Shelf, Home and Settings): in compact density (#438)
+/// they take the file list's compact height, as dense as Explorer's navigation pane; the standard
+/// height otherwise. Section headings keep [`h_row`].
 pub fn h_row_side() -> Pixels {
-    height_for_text(for_room(24., 32., 32.), 1., 14.)
+    height_for_text(for_room(21., 32., 32.), 1., 14.)
+}
+
+/// Gap between the sidebar's rows: none in compact density, so rows sit edge to edge like the
+/// file list's; a little in the others.
+pub fn side_row_gap() -> Pixels {
+    by_room(0., 2., 2.)
 }
 
 /// The strip between two sidebar sections, a hairline across its middle: a little more room
@@ -474,9 +481,10 @@ static ROOM: AtomicU32 = AtomicU32::new(1);
 #[serde(rename_all = "snake_case")]
 pub enum Density {
     /// Shorter rows, less room around the paper.
-    Compact,
-    /// The default.
+    /// The Win10 theme fork opens with the compact density.
     #[default]
+    Compact,
+    /// The upstream default.
     Standard,
     /// Taller rows, more room around the paper.
     Comfortable,

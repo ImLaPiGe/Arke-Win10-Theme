@@ -16,6 +16,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::UI::Shell::{
     KF_FLAG_DONT_VERIFY, SHFILEINFOW, SHGFI_PIDL, SHGFI_SYSICONINDEX, SHGSI_ICONLOCATION,
     SHGetFileInfoW, SHGetKnownFolderIDList, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_DRIVENET,
+    SIID_RECYCLER, SIID_RECYCLERFULL,
 };
 use windows::core::{GUID, PCWSTR};
 
@@ -74,6 +75,21 @@ pub fn known_folder(id: &GUID, px: u32) -> Option<Thumbnail> {
     sized_icon(info.iIcon, px)
 }
 
+/// The Recycle Bin's icon: Windows' empty bin or the full one (`full`), for one drawn `px` pixels
+/// wide. Stock icons of the shell, the same Explorer's navigation pane draws.
+pub fn recycle_bin(full: bool, px: u32) -> Option<Thumbnail> {
+    let mut info = SHSTOCKICONINFO {
+        cbSize: size_of::<SHSTOCKICONINFO>() as u32,
+        ..Default::default()
+    };
+    let id = if full { SIID_RECYCLERFULL } else { SIID_RECYCLER };
+    // SAFETY: `info` says its size and is a valid out struct.
+    unsafe { SHGetStockIconInfo(id, SHGSI_ICONLOCATION, &raw mut info) }.ok()?;
+    let end = info.szPath.iter().position(|&unit| unit == 0)?;
+    let file = String::from_utf16_lossy(&info.szPath[..end]);
+    icons::resource_icon(Path::new(&file), info.iIcon, px)
+}
+
 /// The icon of the drive at `root`, for one drawn `px` pixels wide: with the Windows logo on the
 /// system's, and the one it was given. A mapped drive's is the plain one, so a server that is away
 /// isn't waited for.
@@ -108,6 +124,11 @@ mod tests {
         let blank = of_type("", 32).expect("the blank document");
         assert_eq!(Some(blank), of_type("arke-unregistered-type", 32));
         assert_ne!(folder(32), of_type("", 32));
+        // The bin: empty and full are two icons, the empty one is not a plain folder's.
+        let empty = recycle_bin(false, 32).expect("the empty bin's");
+        let full = recycle_bin(true, 32).expect("the full bin's");
+        assert_ne!(empty, full);
+        assert_ne!(Some(empty), folder(32));
         // Its own, not the plain folder's.
         let desktop = known_folder(&FOLDERID_Desktop, 32).expect("the desktop's");
         assert_ne!(Some(&desktop), folder(32).as_ref());

@@ -64,7 +64,7 @@ pub(super) use favorites::{favorite_label, home_favorites, recycle_menu};
 pub(super) use foot::{Place as DrawnAt, Shape, noting};
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
-pub(super) use sections::{section_hidden, section_label, section_menu};
+pub(super) use sections::{section_hidden, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
 pub(super) use tabs::tab_layout_button;
 pub(super) use tiles::TILE_LIFT;

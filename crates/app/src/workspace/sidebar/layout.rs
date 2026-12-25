@@ -606,7 +606,7 @@ impl Sidebar {
             .id("sidebar-places")
             .flex()
             .flex_col()
-            .gap(theme::s_2());
+            .gap(theme::side_row_gap());
         // The line between the places and the tabs dragged (now, or before): the places take
         // at most that height, as far as the tabs' three rows leave room.
         let split = (!horizontal).then(|| self.places_split(cx)).flatten();
@@ -814,7 +814,7 @@ impl Sidebar {
                     .id("sidebar-places-below")
                     .flex()
                     .flex_col()
-                    .gap(theme::s_2()),
+                    .gap(theme::side_row_gap()),
                 below_items,
                 &self.places_below_scroll,
                 div()
@@ -873,7 +873,8 @@ impl Sidebar {
 
     /// The line between the places and the tabs (vertical tabs): dragged, it sets how tall the
     /// places are, as the pinned tabs' line in Firefox does; double-clicked, the room is shared
-    /// by itself again. Always a faint line, so it can be found; brighter under the mouse.
+    /// by itself again. No line at rest, as in Explorer; it shows (in the accent) under the mouse
+    /// and while dragged.
     fn render_places_split(&self, cx: &mut Context<Self>) -> AnyElement {
         // Easy to take hold of: the whole strip, not only the line drawn in it.
         let hit = div().flex_none().h(px(9.)).flex().items_center();
@@ -882,7 +883,7 @@ impl Sidebar {
             .mx(theme::s_8())
             .h(px(2.))
             .rounded(theme::R_FULL)
-            .bg(theme::line());
+            .bg(theme::clear());
         Splitter::new("sidebar-split", gpui::CursorStyle::ResizeRow)
             .round(true)
             .dragging(self.places_divider.is_some())
