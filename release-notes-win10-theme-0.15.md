@@ -38,8 +38,7 @@
 
 ## 下载与升级
 
-- 当前本地构建：`Arke-Win10-Theme.exe`（61.9 MB，0.15.0，已部署到 `D:\Free_APP\Arke\Arke.exe`）。
-- GitHub Release 页目前仍是 0.13.0 旧附件，本日志用于 0.15.0 新包的发布说明。
+- 在 Release 附件下载 `Arke-Win10-Theme.exe`（61.9 MB，0.15.0），双击即可运行。
 - 配置目录仍与原版 Arke 共用 `%APPDATA%\Arke`；同时使用建议先备份。
 - 已知基线失败：`tests::listing::chinese_file_names_sort_without_panic`（与本机区域排序有关，非本次改动引入）。
 

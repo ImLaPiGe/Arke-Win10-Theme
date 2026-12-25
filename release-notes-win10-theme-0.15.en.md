@@ -38,8 +38,7 @@ Synced with upstream [Koimsurai/Arke](https://github.com/Koimsurai/Arke) **0.15.
 
 ## Download and upgrade
 
-- Local build: `Arke-Win10-Theme.exe` (61.9 MB, 0.15.0, also deployed to `D:\Free_APP\Arke\Arke.exe`).
-- The GitHub Release page still hosts the 0.13.0 asset; these notes are for the upcoming 0.15.0 package.
+- Download `Arke-Win10-Theme.exe` (61.9 MB, 0.15.0) from the release assets and run it.
 - Config still lives in `%APPDATA%\Arke`, shared with upstream Arke; back it up first if you use both.
 - Known baseline failure: `tests::listing::chinese_file_names_sort_without_panic` (locale-dependent on this machine, not introduced here).
 
