@@ -31,20 +31,30 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          notes="release-notes-win10-theme-0.15.2.md"
-          sed -i "s#](release-notes-win10-theme-0.15.2.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.2.en.md)#" "$notes"
-          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.0 · Win10 外观打磨）"
+          notes="release-notes-win10-theme-0.15.3-rc.1.md"
+          sed -i "s#](release-notes-win10-theme-0.15.3-rc.1.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.3-rc.1.en.md)#" "$notes"
+          # Pre-release tags (`-rc.N`, `-beta.N`, `-pre.N`): published as a pre-release and no
+          # existing release is withdrawn; the stable downloads stay as they are.
+          pre_flag=""
+          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.0）"
+          if [[ "$tag" == *-rc.* || "$tag" == *-beta.* || "$tag" == *-pre.* ]]; then
+            pre_flag="--prerelease"
+            title="Arke-Win10-Theme ${tag}（预发布）"
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$title" --notes-file "$notes"
+            gh release edit "$tag" --title "$title" --notes-file "$notes" $pre_flag
           else
-            gh release create "$tag" --title "$title" --notes-file "$notes"
+            gh release create "$tag" --title "$title" --notes-file "$notes" $pre_flag
           fi
           gh release upload "$tag" Arke-Win10-Theme.exe --clobber
-          # This fork keeps only the latest Win10 release: withdraw earlier ones and their tags.
-          for old in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
-            if [ "$old" != "$tag" ] && [[ "$old" == v*-win10.* ]]; then
-              echo "withdrawing $old"
-              gh release delete "$old" --yes --cleanup-tag || true
-            fi
-          done
-          gh release view "$tag" --json name,tagName,url,assets
+          # A stable release replaces earlier Win10 releases and their tags; a pre-release leaves
+          # them alone (only the latest Win10 release is kept once a stable one is published).
+          if [ -z "$pre_flag" ]; then
+            for old in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+              if [ "$old" != "$tag" ] && [[ "$old" == v*-win10.* ]]; then
+                echo "withdrawing $old"
+                gh release delete "$old" --yes --cleanup-tag || true
+              fi
+            done
+          fi
+          gh release view "$tag" --json name,tagName,isPrerelease,url,assets
