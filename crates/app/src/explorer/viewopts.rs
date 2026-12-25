@@ -1,13 +1,18 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! View options flyout, opened from the chevron at the end of the view switcher (in split panes,
 //! where the switcher is hidden, from a button showing the current view). Like the Files app's
 //! layout flyout, it gathers everything about how the folder is shown:
 //!
-//! - the layout (Details, Icons, Columns, Photos);
+//! - the layout (Details, List, Icons, Columns, Photos);
 //! - Icons: the icon size slider, any size from small to 256 px (`explorer/icons.rs`); Photos:
 //!   the same slider sizes the pictures (`explorer/photos.rs`);
-//!   Details: row density (not in split panes, whose rows are tighter unless compact);
-//! - switches for grouping, the Details tree, hidden items and file name extensions. They are the
-//!   same settings as in Settings, so every tab follows.
+//!   Details and List: row density (not in split panes, whose rows are tighter unless compact);
+//! - switches for grouping, the Details tree, hidden items and file name extensions. Grouping is
+//!   the folder's own (#478; "Group by" in the sort flyout says by what); the others are the same
+//!   settings as in Settings, so every tab follows.
 //!
 //! Clicking outside or Esc closes it. Opened with the mouse, nothing here takes focus away from the
 //! list, so the keyboard keeps working while it is open; opened from the keyboard or by a screen
@@ -22,16 +27,26 @@ use gpui::{
 use rust_i18n::t;
 
 use super::toolbar::{Choice, Mark, ToolbarStop as _, ViewSwitch};
-use super::{Explorer, IconSize, ViewColumns, ViewDetails, ViewMode, ViewPhotos};
+use super::{Explorer, IconSize, ViewColumns, ViewDetails, ViewList, ViewMode, ViewPhotos};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::settings::{Density, Settings};
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
+/// Wide enough for the five layouts' names side by side.
 fn panel_w() -> gpui::Pixels {
-    crate::theme::scaled_px(300.)
+    crate::theme::width_for_text(320.)
 }
+
+/// The layouts, in the order the flyout and the view switcher show them.
+const LAYOUTS: [ViewMode; 5] = [
+    ViewMode::Details,
+    ViewMode::List,
+    ViewMode::Icons,
+    ViewMode::Columns,
+    ViewMode::Photos,
+];
 
 /// Height of a segment in the view switcher (shared with its other segments).
 pub(super) fn segment_h() -> gpui::Pixels {
@@ -72,38 +87,30 @@ impl Explorer {
     /// on the current layout.
     fn toggle_view_options_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_view_options(cx);
-        let at = match self.view_mode {
-            ViewMode::Details => 0,
-            ViewMode::Icons => 1,
-            ViewMode::Columns => 2,
-            ViewMode::Photos => 3,
-        };
+        let at = LAYOUTS
+            .iter()
+            .position(|mode| *mode == self.view_mode)
+            .unwrap_or(0);
         self.flyout_by_key(self.view_options.open, at, "view-options", window, cx);
     }
 
     /// The flyout's choices in order: the layouts, then the icon size (Icons) or the row density
-    /// (Details, not in split panes, whose rows are tighter unless compact), then the switches.
+    /// (Details and List, not in split panes, whose rows are tighter unless compact), then the
+    /// switches.
     pub(super) fn view_choices(&self) -> Vec<Choice> {
         let mode = self.view_mode;
-        let mut choices: Vec<Choice> = [
-            ViewMode::Details,
-            ViewMode::Icons,
-            ViewMode::Columns,
-            ViewMode::Photos,
-        ]
-        .into_iter()
-        .map(Choice::Layout)
-        .collect();
+        let mut choices: Vec<Choice> = LAYOUTS.into_iter().map(Choice::Layout).collect();
         match mode {
             // The photo wall's picture size is the icon size's slider (#289).
             ViewMode::Icons | ViewMode::Photos => choices.push(Choice::IconSize),
-            ViewMode::Details if !self.pane.split => {
+            ViewMode::Details | ViewMode::List if !self.pane.split => {
                 choices.extend(DENSITIES.map(Choice::Density));
             }
-            ViewMode::Details | ViewMode::Columns => {}
+            ViewMode::Details | ViewMode::List | ViewMode::Columns => {}
         }
-        // The photo wall has its timeline instead of groups.
-        if !matches!(mode, ViewMode::Columns | ViewMode::Photos) {
+        // The photo wall has its timeline instead of groups; the List view runs through the
+        // list's order, without groups.
+        if !matches!(mode, ViewMode::Columns | ViewMode::Photos | ViewMode::List) {
             choices.push(Choice::Switch(ViewSwitch::GroupRows));
         }
         if mode == ViewMode::Details {
@@ -286,6 +293,13 @@ impl Explorer {
                 cx.listener(|this, _: &ClickEvent, w, cx| this.view_details(&ViewDetails, w, cx)),
             ))
             .child(layout_tile(
+                "vo-list",
+                (ViewMode::List, mode),
+                t!("view.list"),
+                mark(Choice::Layout(ViewMode::List)),
+                cx.listener(|this, _: &ClickEvent, w, cx| this.view_list(&ViewList, w, cx)),
+            ))
+            .child(layout_tile(
                 "vo-icons",
                 (ViewMode::Icons, mode),
                 t!("view.icons"),
@@ -316,16 +330,17 @@ impl Explorer {
         } else {
             None
         };
+        let grouped = self.group_choice().on;
         let this = cx.entity().downgrade();
         let toggles: Vec<AnyElement> = choices
             .iter()
             .filter_map(|&choice| match choice {
                 Choice::Switch(switch) => Some(toggle_row(
                     switch,
-                    &settings,
-                    self.display.group_rows,
+                    switch.on(&settings, grouped),
                     this.clone(),
                     mark(choice),
+                    cx,
                 )),
                 _ => None,
             })
@@ -445,6 +460,7 @@ const fn view_icon(mode: ViewMode) -> Icon {
         ViewMode::Icons => Icon::ViewGrid,
         ViewMode::Columns => Icon::ViewColumns,
         ViewMode::Photos => Icon::ViewPhotos,
+        ViewMode::List => Icon::ViewFlow,
     }
 }
 
@@ -503,36 +519,68 @@ fn layout_tile(
         .child(div().max_w_full().truncate().child(label))
 }
 
+/// One of a few choices side by side, as text in a segment of a [`Segmented`] track, read as a
+/// radio button named `label`, `active` when it is the one chosen. `(claim, ring)`: the keyboard
+/// is on it. Tests find it by `selector`, its text by `selector-text`.
+///
+/// [`Segmented`]: crate::components::Segmented
+pub(super) fn text_segment(
+    (id, selector, label): (gpui::ElementId, String, std::borrow::Cow<'static, str>),
+    active: bool,
+    (claim, ring): Mark,
+    height: Pixels,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let text_id = format!("{selector}-text");
+    let label = label.into_owned();
+    div()
+        .id(id)
+        .debug_selector(move || selector)
+        .a11y(gpui::Role::RadioButton, label.clone())
+        .aria_toggled(crate::a11y::toggled(active))
+        .when(
+            claim,
+            gpui::StatefulInteractiveElement::aria_active_descendant,
+        )
+        .flex_1()
+        .min_w_0()
+        .h(height)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .text_size(theme::fs_12())
+        .map(|d| crate::components::segment(d, active, theme::text_muted()))
+        .when(ring, |d| d.shadow(crate::theme::focus_ring()))
+        .child(
+            div()
+                .debug_selector(move || text_id)
+                .min_w_0()
+                .truncate()
+                .child(label),
+        )
+        .on_click(on_click)
+}
+
 /// Details: row density as three text segments (the same setting as in Settings). `marks`: where
 /// the keyboard is, as [`DENSITIES`].
 fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
     let option = |value: Density, label: std::borrow::Cow<'static, str>| {
-        let active = value == density;
-        let (claim, ring) = DENSITIES
+        let mark = DENSITIES
             .iter()
             .position(|d| *d == value)
             .map_or((false, false), |ix| marks[ix]);
-        let label = label.into_owned();
-        div()
-            .id(("vo-density", value as usize))
-            .a11y(gpui::Role::RadioButton, label.clone())
-            .aria_toggled(crate::a11y::toggled(active))
-            .when(
-                claim,
-                gpui::StatefulInteractiveElement::aria_active_descendant,
-            )
-            .flex_1()
-            .min_w_0()
-            .h(segment_h())
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .text_size(theme::fs_12())
-            .map(|d| crate::components::segment(d, active, theme::text_muted()))
-            .when(ring, |d| d.shadow(crate::theme::focus_ring()))
-            .child(div().truncate().child(label))
-            .on_click(move |_, _, cx| set(cx, |st| st.density = value))
+        text_segment(
+            (
+                ("vo-density", value as usize).into(),
+                format!("vo-density-{}", value as usize),
+                label,
+            ),
+            value == density,
+            mark,
+            segment_h(),
+            move |_, _, cx| set(cx, |st| st.density = value),
+        )
     };
     div()
         .flex()
@@ -555,23 +603,17 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
         .into_any_element()
 }
 
-/// A switch row: label (and a one-line description), an optional shortcut, the switch.
-/// `(claim, ring)`: the keyboard is on the switch. Grouping is per folder, so its switch shows
-/// and flips the folder shown (the Settings value is only the default for folders without one).
+/// A switch row: label (and a one-line description), an optional shortcut, the switch, `on` or
+/// off, flipped through the pane `this`. `(claim, ring)`: the keyboard is on the switch.
 fn toggle_row(
     switch: ViewSwitch,
-    settings: &Settings,
-    group_rows: bool,
-    entity: gpui::WeakEntity<Explorer>,
+    on: bool,
+    this: gpui::WeakEntity<Explorer>,
     (claim, ring): Mark,
+    cx: &App,
 ) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
-        ViewSwitch::GroupRows => (
-            "vo-group-rows",
-            t!("settings.group_rows"),
-            Some(t!("view.group_rows_desc")),
-            None,
-        ),
+        ViewSwitch::GroupRows => ("vo-group-rows", t!("settings.group_rows"), None, None),
         ViewSwitch::DetailsTree => (
             "vo-details-tree",
             t!("settings.details_tree"),
@@ -582,7 +624,7 @@ fn toggle_row(
             "vo-show-hidden",
             t!("settings.show_hidden"),
             None,
-            Some("Ctrl+H"),
+            crate::commands::key_now("toggle_hidden", cx),
         ),
         ViewSwitch::ShowExtensions => (
             "vo-show-extensions",
@@ -590,19 +632,6 @@ fn toggle_row(
             None,
             None,
         ),
-    };
-    let on = match switch {
-        ViewSwitch::GroupRows => group_rows,
-        _ => switch.on(settings),
-    };
-    let control: AnyElement = match switch {
-        ViewSwitch::GroupRows => crate::components::Switch::new(id, on)
-            .claim(claim)
-            .on_toggle(move |_, _, cx| {
-                let _ = entity.update(cx, |this, cx| this.toggle_folder_grouping(cx));
-            })
-            .into_any_element(),
-        _ => crate::workspace::flyout_switch(id, on, move |s| switch.flip(s), claim),
     };
     // The switch is named after the row for screen readers (#322).
     let a11y = crate::a11y::active();
@@ -639,7 +668,18 @@ fn toggle_row(
                 })),
         )
         .children(shortcut.map(crate::components::Keycap::new))
-        .child(div().flex_none().child(control))
+        .child(
+            div().flex_none().child(match switch {
+                // The folder's own (#478), not a setting.
+                ViewSwitch::GroupRows => crate::components::Switch::new(id, on)
+                    .claim(claim)
+                    .on_toggle(move |_, _, cx| {
+                        let _ = this.update(cx, |this, cx| this.flip_view_switch(switch, cx));
+                    })
+                    .into_any_element(),
+                _ => crate::workspace::flyout_switch(id, on, move |s| switch.flip(s), claim),
+            }),
+        )
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }

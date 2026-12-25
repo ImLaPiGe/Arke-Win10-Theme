@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arranging the window's regions in place (`layout.rs`, `workspace/arrange.rs`,
 //! `explorer/bar_layout.rs`): the pane bar's buttons and the sidebar's sections move with
 //! Shift+Alt and the arrows, the keyboard staying on them and screen readers told where they
@@ -147,7 +151,8 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
         "drawn where it went"
     );
     assert!(keyboard_on(cx, "sel-delete"), "the keyboard stays on it");
-    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 3, 5)));
+    // New folder stays with a selection (#2385), so it is one of the six.
+    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 4, 6)));
 
     cx.simulate_keystrokes("alt-shift-home");
     settle(cx);
@@ -155,21 +160,21 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
         actions_stored(cx),
         [
             "paste",
+            "delete",
             "new_folder",
             "peer",
-            "delete",
             "open",
             "cut",
             "copy",
             "rename"
         ]
     );
-    assert!(bounds(cx, "sel-delete").left() < bounds(cx, "sel-open").left());
-    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 0, 5)));
+    assert!(bounds(cx, "sel-delete").left() < bounds(cx, "new-folder").left());
+    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 0, 6)));
     // Already first: nothing moves.
     cx.simulate_keystrokes("alt-shift-left");
     settle(cx);
-    assert_eq!(actions_stored(cx)[3], "delete");
+    assert_eq!(actions_stored(cx)[1], "delete");
     // Up stays where it is.
     keyboard_to(cx, &view, "up");
     let before = current(cx).pane_bar_order;
@@ -179,8 +184,8 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
 }
 
 /// A button's right click offers what it can do there and Hide; hidden, it isn't drawn (its keys
-/// and menus still work), and any button's menu brings it back from "Show hidden items ›", a list
-/// that opens in the same menu.
+/// and menus still work), and any button's menu brings it back from "Show hidden items ›", a
+/// submenu.
 #[gpui::test]
 fn a_hidden_button_comes_back_from_show_hidden_items(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open(cx);
@@ -212,9 +217,10 @@ fn a_hidden_button_comes_back_from_show_hidden_items(cx: &mut TestAppContext) {
     pick(cx, &show);
     assert_eq!(
         labels(cx),
-        Some(vec![show.clone(), t!("sel.cut").into_owned()]),
-        "the hidden buttons, under the way back"
+        Some(vec![t!("sel.cut").into_owned()]),
+        "the hidden buttons, in a submenu"
     );
+    assert_eq!(side_menus::first_level_labels(cx), Some(rows), "beside it");
     pick(cx, &t!("sel.cut"));
     assert!(current(cx).pane_bar_hidden.is_empty());
     assert!(drawn(cx, "sel-cut"), "back");
@@ -248,13 +254,21 @@ fn shift_alt_moves_a_sidebar_section_and_says_where(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(
         current(cx).sidebar_order,
-        ["home", "this_pc", "favorites", "network", "tabs"]
+        [
+            "home",
+            "this_pc",
+            "favorites",
+            "recycle_bin",
+            "shelf",
+            "network",
+            "tabs"
+        ]
     );
     assert_eq!(cursor(cx).as_deref(), Some("section-this-pc-header"));
+
+    // The Shelf and the Recycle Bin, in the bottom row, aren't among them.
     assert!(told(cx, &crate::layout::moved_text(Item::ThisPc, 1, 5)));
-    if drawn(cx, "pin-list-label") {
-        assert!(bounds(cx, "this-pc-header").top() < bounds(cx, "pin-list-label").top());
-    }
+    assert!(drawn(cx, "sidebar-foot") && current(cx).sidebar_foot.is_none());
     // Back down: the built-in order again, nothing stored.
     cx.simulate_keystrokes("alt-shift-down");
     settle(cx);
@@ -269,7 +283,15 @@ fn shift_alt_moves_a_sidebar_section_and_says_where(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(
         current(cx).sidebar_order,
-        ["home", "favorites", "this_pc", "tabs", "network"]
+        [
+            "home",
+            "favorites",
+            "recycle_bin",
+            "shelf",
+            "this_pc",
+            "tabs",
+            "network"
+        ]
     );
     assert!(told(cx, &crate::layout::moved_text(Item::Tabs, 3, 5)));
     assert!(drawn(cx, "sidebar-places-below"));

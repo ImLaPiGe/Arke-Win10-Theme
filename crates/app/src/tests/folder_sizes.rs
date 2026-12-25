@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: folder sizes and sorting by size or type.
 
 use super::*;
@@ -158,6 +162,31 @@ fn recent_folder_sizes_are_reused_instead_of_walking_again(cx: &mut TestAppConte
         !v.folder_sizes_computing() && known("big", 6025)(v)
     });
     assert!(fs.read_dir_calls() - reads > 1, "F5 walks the subfolders");
+}
+
+/// #1349: files taken out of a folder deep inside one of the rows, seen by another tab's watcher
+/// (which marks the cached sizes of that folder and everything above it out of date), show in this
+/// row's size without going away and back or pressing F5.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_change_deep_inside_a_row_updates_its_size(cx: &mut TestAppContext) {
+    use crate::explorer::FolderSize;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\z", vec![dir("big")]);
+    fs.insert_dir(r"C:\z\big", vec![dir("deep"), file("a", 1000)]);
+    fs.insert_dir(r"C:\z\big\deep", vec![file("b", 24)]);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\z");
+    wait_until(cx, &view, "load", loaded(r"C:\z"));
+    let known = |bytes: u64| {
+        move |v: &Explorer| v.folder_size("big") == FolderSize::Known { bytes, fresh: true }
+    };
+    wait_until(cx, &view, "folder size", known(1024));
+
+    fs.remove(Path::new(r"C:\z\big\deep"), "b");
+    cx.update(|_, cx| {
+        crate::explorer::outdate_sizes(std::iter::once(PathBuf::from(r"C:\z\big\deep")), cx);
+    });
+    wait_until(cx, &view, "the size without the file", known(1000));
 }
 
 /// #161: something changed in a folder while you were in it. Going back up to its parent sorted by

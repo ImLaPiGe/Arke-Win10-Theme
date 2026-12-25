@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The favorite tiles' grid: how many tiles share a row, a tile and the shell it is dragged
 //! in, the "Add to favorites" slot, and keeping whole rows of tiles in view.
 
@@ -12,14 +16,16 @@ use gpui::{
 use rust_i18n::t;
 
 use super::pin_drag::start_pin_drag;
-use super::{DraggedPin, FileDropTarget as _, Sidebar, TileLook, here_layer, here_look};
+use super::tree::row_look;
+use super::{DraggedPin, FileDropTarget as _, Sidebar, TileLook};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::explorer::drop_policy::Role;
 use crate::explorer::{DraggedFiles, TakesDrops as _};
 use crate::settings::PinSlot;
 use crate::theme;
 use crate::workspace::pindrop::{self, PinArea, PinDrops as _};
-use crate::workspace::sidebar_keys::NavRow;
+use crate::workspace::sidebar_keys::{Movable, NavRow};
 use crate::workspace::{DraggedTab, Workspace};
 
 /// Where the places' top edge goes so it doesn't cut a row of favorite tiles in half, all in the
@@ -56,31 +62,24 @@ fn tile_snap(
 /// How much bigger a dragged tile is drawn under the pointer than in its slot: lifted off the grid.
 pub(in crate::workspace) const TILE_LIFT: f32 = 1.1;
 
-/// A favorite's row height. Favorites are one to a row now, like Explorer's navigation pane:
-/// the compact rows share the sidebar's row height. The large size is only left for the dragged
-/// tile's shape, which is still measured against the old big tiles.
+/// A favorite tile's height: the large ones (three a row) are taller.
 pub(super) fn tile_height(large: bool) -> Pixels {
+    theme::height_for_text(if large { 56. } else { 48. }, 1., 12.)
+}
+
+/// A favorite tile's icon size: the large ones have the larger icon.
+pub(super) fn tile_icon_size(large: bool) -> Pixels {
     if large {
-        theme::scaled_px(56.)
+        theme::s_20()
     } else {
-        theme::h_row_side()
+        theme::scaled_px(18.)
     }
-}
-
-/// A favorite's icon size, matching the other sidebar rows.
-pub(super) fn tile_icon_size(_large: bool) -> Pixels {
-    theme::icon()
-}
-
-/// The gap between favorite rows: the old grid had one, the list-like rows are continuous.
-fn tile_gap(large: bool) -> Pixels {
-    if large { theme::s_4() } else { px(0.) }
 }
 
 impl Sidebar {
     /// The width of the places list last frame (an estimate from the sidebar's width before the
-    /// first): the tiles' grid is as wide.
-    fn places_width(&self) -> Pixels {
+    /// first): the tiles' grid is as wide, and the rows of the trees under it.
+    pub(super) fn places_width(&self) -> Pixels {
         let drawn = self.places_scroll.bounds().size.width;
         if drawn > px(0.) {
             drawn
@@ -97,7 +96,7 @@ impl Sidebar {
             0.
         } else {
             let rows = rows as f32;
-            rows * f32::from(tile_height(large)) + (rows - 1.) * f32::from(tile_gap(large))
+            rows * f32::from(tile_height(large)) + (rows - 1.) * f32::from(theme::s_4())
         };
         let Some(was) = self.grid_height.replace(Some(height)) else {
             return;
@@ -127,10 +126,10 @@ impl Sidebar {
         gpui::size(px(width), tile_height(layout.large()))
     }
 
-    /// Favorites are a single column of rows, as in Explorer's navigation pane: one favorite per
-    /// row, whatever the sidebar's width. The count is kept for callers that ask per list.
-    pub(super) fn tile_layout(&self, _count: usize) -> TileLayout {
-        TileLayout { per_row: 1 }
+    /// How many of `count` tiles a row (`split_tiles`), in the width the places list had last
+    /// frame (an estimate from the sidebar's width before the first).
+    pub(super) fn tile_layout(&self, count: usize) -> TileLayout {
+        split_tiles(self.places_width(), count)
     }
 
     /// Right after the places scrolled to the current folder's row (the frame before): when
@@ -163,7 +162,7 @@ impl Sidebar {
             view_top - f32::from(scroll.offset().y),
             (f32::from(tiles.top()), f32::from(tiles.bottom())),
             self.tile_rows.get(),
-            f32::from(tile_gap(false)),
+            f32::from(theme::s_4()),
             (f32::from(here.top()), f32::from(here.bottom())),
             f32::from(view.size.height),
             view_top + f32::from(scroll.max_offset().y),
@@ -196,26 +195,25 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let large = layout.large();
+        let folder = (path, Role::Favorite);
+        let drops = Workspace::favorite_drop_place(folder, true, ix, self.workspace.clone());
+        // Under a drag it takes the icon grows, in the room it always has.
+        let room = tile_icon_size(large);
+        let size = self.swollen(drops.name(), room, cx);
+        let landing = crate::explorer::landing(drops.name(), cx);
         // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
-        let glyph = if let Some(image) = custom {
-            gpui::img(image)
-                .size(theme::icon())
-                .flex_none()
-                .object_fit(gpui::ObjectFit::Contain)
-                .into_any_element()
-        } else {
-            // A favorite that has no icon of its own uses the same Windows place icon as the
-            // rows below, not a tinted theme glyph.
-            self.place_icon_visual(
+        let glyph = match custom {
+            Some(image) => crate::explorer::file_icon(image, size),
+            None => crate::assets::place_visual(
                 path,
-                theme::icon(),
-                false,
-                || {
-                    crate::assets::tinted(icon, theme::icon(), theme::text_muted())
-                        .into_any_element()
+                icon,
+                size,
+                if here {
+                    theme::signal()
+                } else {
+                    theme::text_muted()
                 },
-                cx,
-            )
+            ),
         };
         let open = path.to_path_buf();
         let tab_path = path.to_path_buf();
@@ -228,8 +226,7 @@ impl Sidebar {
         let name = match renaming {
             Some(input) => div()
                 .relative()
-                .flex_1()
-                .min_w_0()
+                .w_full()
                 .child(div().invisible().truncate().child(label.clone()))
                 .child(
                     div()
@@ -242,8 +239,8 @@ impl Sidebar {
                 )
                 .into_any_element(),
             None => div()
-                .flex_1()
-                .min_w_0()
+                .max_w_full()
+                .px(theme::s_4())
                 .truncate()
                 .child(label.clone())
                 .into_any_element(),
@@ -256,6 +253,7 @@ impl Sidebar {
             from_tile: true,
             look: Some(TileLook {
                 size: self.tile_size(layout),
+                large,
                 here,
             }),
         };
@@ -267,33 +265,51 @@ impl Sidebar {
             .when(here, |d| d.aria_selected(true))
             .h(tile_height(large))
             .flex()
-            .flex_none()
+            .flex_col()
             .items_center()
-            .gap(theme::s_4())
-            .pl(theme::s_4())
-            .pr(theme::s_8())
-            .rounded(theme::win10_browse_radius())
+            .justify_center()
+            .gap(if large { theme::s_4() } else { theme::s_2() })
+            .rounded(theme::r_8())
             .cursor_pointer()
             .text_size(theme::fs_12())
+            .relative()
+            // One faint frame, like a group's, in every state: what the state changes is the fill.
+            // A layer, so it takes no room, inside the tile: outside, the scrolling sidebar's edge
+            // cuts it off (#220).
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(theme::r_8())
+                    .border_1()
+                    .border_color(theme::line()),
+            )
             .when(here, |d| {
-                // Drawn by the row once its highlight has travelled here (#605).
+                // The current place is marked as in the list and the tree, by the tile once its
+                // highlight has travelled here (#605).
                 let glide = &self.places_glide;
-                d.relative()
-                    .when(!glide.moving(), |d| d.child(here_layer()))
-                    .child(glide.mark(here_look()))
+                d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                    .child(glide.mark(row_look()))
                     .text_color(theme::text())
             })
-            // No background by default: the current place gets Explorer's blue, others only a
-            // light wash on hover, as in the rest of the navigation pane.
             .when(!here, |d| {
-                d.text_color(theme::win10_text_muted())
-                    .hover(|s| s.bg(theme::win10_hover()).text_color(theme::win10_text()))
+                d.bg(theme::tray())
+                    .text_color(theme::text_muted())
+                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
             })
-            // Same indent as the tree's chevron, so the icons line up with the rows below.
-            .child(div().size(theme::s_20()).flex_none())
-            .child(glyph)
+            .child(
+                div()
+                    .relative()
+                    .size(room)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(glyph)
+                    .children(landing),
+            )
             .child(name)
-            .with_file_drop(Workspace::favorite_drop_place(path, true, ix, self.workspace.clone()), cx)
+            .with_file_drop(drops, cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
             .on_drag(dragged, move |dragged, grab, _, cx| {
                 start_pin_drag(&workspace, dragged, grab, cx)
@@ -327,9 +343,9 @@ impl Sidebar {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
                     let menu = this.favorite_menu(&menu_path, cx);
-                    this.open_sidebar_menu(e.position, menu, cx);
+                    this.open_folder_menu(e.position, menu, false, window, cx);
                 }),
             )
             // Not over its own rename box.
@@ -355,7 +371,7 @@ impl Sidebar {
                     move |this, cx| this.favorite_menu(&path, cx)
                 })),
                 // Shift+Alt with the arrows moves it among the tiles (#836).
-                pin: Some((row_menu, crate::settings::PinSlot::Tile(ix))),
+                pin: Some(Movable::Favorite(row_menu, PinSlot::Tile(ix))),
                 section: None,
             },
             self.workspace.clone(),
@@ -390,7 +406,7 @@ impl Sidebar {
             .pin_target
             .mark()
             .filter(|m| self.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix)
-            .map(|m| pindrop::insertion_mark(false, m.before));
+            .map(|m| pindrop::insertion_mark(true, m.before));
         div()
             .id(("tile-slot", ix))
             .debug_selector(move || format!("tile-slot-{ix}"))
@@ -446,9 +462,9 @@ impl Sidebar {
                 |d, height| d.min_h(px(height)),
             )
             .grid()
-            .grid_cols(u16::try_from(layout.per_row()).unwrap_or(1))
-            .gap(tile_gap(layout.large()))
-            .rounded(theme::win10_browse_radius())
+            .grid_cols(u16::try_from(layout.per_row()).unwrap_or(3))
+            .gap(theme::s_4())
+            .rounded(theme::r_8())
             .when(add_slot.is_some() || self.list_invites_tiles(cx), |d| {
                 d.bg(theme::signal_wash())
                     .child(div().absolute().debug_selector(|| "tiles-invite".to_owned()))
@@ -531,9 +547,7 @@ impl Sidebar {
         let own_row = !fits || free == per_row;
         // For a favorite taken from the list, a row of its own would push the list down under
         // the pointer the moment it is taken: the tiles just wash over instead
-        // (`Workspace::list_invites_tiles`), and take it on any tile. Favorites are one to a row
-        // now, so any slot is a row of its own and the wash is all that shows until the pointer
-        // is over the tiles.
+        // (`Workspace::list_invites_tiles`), and take it on any tile.
         if from_list && own_row && !pindrop::over_tiles(cx) {
             return None;
         }
@@ -589,21 +603,64 @@ impl Sidebar {
     }
 }
 
-/// The favorites' layout: one compact row per favorite, like Explorer's navigation pane.
+/// How many favorite tiles share a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TileLayout {
     per_row: usize,
 }
 
 impl TileLayout {
-    /// Favorites are no longer large icon tiles: they are rows.
+    /// Three or fewer a row: the taller tiles with the larger icon.
     pub(super) const fn large(self) -> bool {
-        false
+        self.per_row <= 3
     }
 
     pub(super) const fn per_row(self) -> usize {
         self.per_row
     }
+}
+
+/// The narrowest a tile's name gets before it is cut to a few letters ("Descargas", "EVO1 (C:)",
+/// four or five CJK characters), at 100%.
+const TILE_NAME_MIN: f32 = 56.;
+
+/// Lays out `count` favorite tiles in a places list `list` wide: never more a row than leave each
+/// tile room for a readable name, four at most, two at least (#371: eight favorites went four a
+/// row in the default sidebar, their names cut to "Des…"). Where both four and three fit, the one
+/// whose last row is fuller: six go three and three, eight four and four. Every favorite is a
+/// tile: where a folder goes (the tiles or the list below) is the user's choice, by dragging it or
+/// "Move to the list". A name too long for its tile is cut off, and the tile's tooltip shows the
+/// whole path. (Up to 0.8 such a favorite was drawn as a row instead, #174, which looked like the
+/// list but wasn't.)
+fn split_tiles(list: Pixels, count: usize) -> TileLayout {
+    let min = theme::width_for_text(TILE_NAME_MIN);
+    let per_row = match [4, 3]
+        .into_iter()
+        .find(|&n| tile_text_width(list, n) >= min)
+    {
+        Some(4) if last_row_fill(count, 3) > last_row_fill(count, 4) => 3,
+        Some(n) => n,
+        None => 2,
+    };
+    TileLayout { per_row }
+}
+
+/// How full the last of the rows `count` tiles take `per_row` a row is, in twelfths (exact for
+/// three and four a row).
+const fn last_row_fill(count: usize, per_row: usize) -> usize {
+    match count % per_row {
+        0 => 12,
+        left => left * 12 / per_row,
+    }
+}
+
+/// Room for a tile's name when `per_row` tiles share a row `list` wide.
+fn tile_text_width(list: Pixels, per_row: usize) -> Pixels {
+    let per_row = per_row as f32;
+    let gap = f32::from(theme::s_4());
+    let tile = (f32::from(list) - gap * (per_row - 1.)) / per_row;
+    // The name's own padding, on both sides.
+    px(tile - gap * 2.)
 }
 
 #[cfg(test)]
@@ -642,11 +699,25 @@ mod tests {
         assert_eq!(snap(78., 0, (500., 532.)), None);
     }
 
-    /// Favorites are one to a row, whatever the sidebar's width: a name gets the row to itself.
+    /// The sidebar's width caps how many tiles a row (#371): four where each still has room for a
+    /// readable name, else three, else two. Where four fit, three when that fills the last row
+    /// more.
     #[test]
-    fn favorites_are_one_to_a_row() {
-        let layout = TileLayout { per_row: 1 };
-        assert_eq!(layout.per_row(), 1);
-        assert!(!layout.large());
+    fn the_width_decides_how_many_tiles_a_row() {
+        let per_row = |list: f32, count: usize| split_tiles(px(list), count).per_row();
+        // The default sidebar (a places list about 232 wide): three, not four cut to "Des…".
+        assert_eq!(per_row(232., 8), 3);
+        assert_eq!(per_row(232., 12), 3);
+        // Wide enough for four: whichever fills the last row more, four on a tie.
+        assert_eq!(per_row(284., 8), 4);
+        assert_eq!(per_row(284., 6), 3);
+        assert_eq!(per_row(364., 6), 3);
+        assert_eq!(per_row(364., 7), 4);
+        assert_eq!(per_row(364., 9), 3);
+        assert_eq!(per_row(364., 12), 4);
+        // Dragged narrow: two.
+        assert_eq!(per_row(170., 8), 2);
+        assert!(split_tiles(px(284.), 6).large());
+        assert!(!split_tiles(px(284.), 8).large());
     }
 }

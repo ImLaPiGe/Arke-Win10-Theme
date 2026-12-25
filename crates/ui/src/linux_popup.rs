@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Linux side of menus in windows of their own (`popup.rs`), under X11: the monitors' work areas,
 //! moving a popup window and showing it, and letting the mouse through one that is fading out or
 //! beside its panel. A popup is an override-redirect window (GPUI's `AnchoredPopup`, patched in
@@ -171,6 +175,20 @@ pub(crate) fn move_popup(window: isize, frame: ScreenRect) {
     if let Err(err) = sent {
         log::debug!("could not move a popup window: {err}");
     }
+}
+
+/// Whose window is in front; not asked for here.
+#[cfg_attr(
+    any(test, feature = "test-support"),
+    expect(dead_code, reason = "tests say whose window is in front")
+)]
+pub(crate) const fn whose_in_front(_window: isize) -> crate::popup::InFront {
+    crate::popup::InFront::Other
+}
+
+/// The window in front, for the log; not asked for here.
+pub(crate) const fn in_front() -> &'static str {
+    "unknown"
 }
 
 /// Lets the mouse through popup window `window` to what is below it (a menu fading out).

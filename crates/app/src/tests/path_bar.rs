@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: the path bar: typed paths, suggestions, its menu and commands.
 
 use super::*;
@@ -29,6 +33,75 @@ pub(super) fn crumbs(cx: &mut VisualTestContext) -> Vec<String> {
         .filter(|n| n.role() == "Link")
         .map(|n| n.label().to_owned())
         .collect()
+}
+
+/// #1627: a web page's address goes to the browser, as in File Explorer, as it was typed. Arke
+/// doesn't take it for a WebDAV folder, and asks that site for nothing, also while it is typed. A
+/// saved WebDAV server's address and one with a user name still open here.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_web_address_opens_in_the_browser(cx: &mut TestAppContext) {
+    let opened = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::workspace::update_page::opened_urls_for_test(cx))
+    };
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\home", 1);
+    for dav in [
+        "https://nas.example.com/files",
+        "https://u@box.example.com/d",
+    ] {
+        fs.insert_many(dav, 2);
+    }
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\home");
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.save_remote_place(crate::settings::RemotePlace {
+                        url: PathBuf::from("https://nas.example.com"),
+                        key_file: None,
+                        other: serde_json::Map::default(),
+                    });
+                },
+                cx,
+            );
+        });
+    });
+
+    let page = "https://pan.example.com/d/tools/a%20b-1.39.7z?sign=x%25y&t=1#top";
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input(page);
+    // Long enough for a folder to be listed for the suggestions.
+    for _ in 0..20 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    view.read_with(cx, |v, _| {
+        let from = v.suggestions_from();
+        assert!(
+            !from.is_some_and(arke_core::remote::is_remote),
+            "asked the site for its folders: {from:?}"
+        );
+    });
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(opened(cx), [page]);
+    assert!(!editing_path(cx));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.current_path(), Some(Path::new(r"C:\home")));
+        assert!(v.error.is_none() && v.failed.is_none());
+    });
+
+    for dav in [
+        "https://nas.example.com/files",
+        "https://u@box.example.com/d",
+    ] {
+        cx.dispatch_action(FocusPathBar);
+        cx.simulate_input(dav);
+        cx.simulate_keystrokes("enter");
+        wait_until(cx, &view, dav, loaded(dav));
+    }
+    assert_eq!(opened(cx).len(), 1, "no browser for those");
 }
 
 #[gpui::test]
@@ -138,9 +211,10 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
     );
 
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.recent = vec![PathBuf::from(r"C:\x")], cx);
-        });
+        SettingsStore::global(cx)
+            .read(cx)
+            .state
+            .change(|st| st.recent = vec![PathBuf::from(r"C:\x")]);
     });
     let open_menu = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
@@ -155,7 +229,8 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
         assert!(
             SettingsStore::global(cx)
                 .read(cx)
-                .settings
+                .state
+                .get()
                 .recent
                 .is_empty()
         );
@@ -258,15 +333,10 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\a"));
     // The settings keep spellings apart; the list shows a place once.
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    st.recent = [r"C:\c", r"C:\b", r"c:\B\", r"C:\a"]
-                        .map(PathBuf::from)
-                        .to_vec();
-                },
-                cx,
-            );
+        SettingsStore::global(cx).read(cx).state.change(|st| {
+            st.recent = [r"C:\c", r"C:\b", r"c:\B\", r"C:\a"]
+                .map(PathBuf::from)
+                .to_vec();
         });
     });
     let rows = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
@@ -307,7 +377,8 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
         assert!(
             SettingsStore::global(cx)
                 .read(cx)
-                .settings
+                .state
+                .get()
                 .recent
                 .is_empty()
         );

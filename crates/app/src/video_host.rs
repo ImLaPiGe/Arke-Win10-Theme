@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Videos playing in Quick Look (#37) are decoded in a separate process, never in Arke's: the
 //! decoders the system picks may be anyone's, and one that crashes or hangs must cost only its
 //! video.
@@ -566,6 +570,11 @@ fn start(open: &Command, spare: bool) -> Result<Host, StartError> {
         }
         Err(err) => {
             *BLOCKED_UNTIL.lock() = Some(Instant::now() + SPAWN_COOLDOWN);
+            // Once per failure: the cooldown above keeps the next tries from reaching here.
+            log::warn!(
+                "video host can't start: {err} (code {})",
+                crate::platform::os_code(&err)
+            );
             return Err(StartError::Failed(format!(
                 "the video host can't start: {err}"
             )));
@@ -649,7 +658,7 @@ fn host_command() -> std::io::Result<Process> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let mut command = Process::new(std::env::current_exe()?);
+        let mut command = Process::new(crate::paths::own_exe()?);
         command.arg(HOST_ARG);
         Ok(command)
     }

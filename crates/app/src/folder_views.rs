@@ -1,6 +1,23 @@
-//! Per-folder view memory, like Windows File Explorer: the view mode, icon size, sort and
-//! grouping the user picked in a folder come back whenever that folder is opened again, in any
-//! tab and after a restart.
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! Per-folder view memory, like Windows File Explorer: the view mode, icon size and sort the user
+//! picked in a folder come back whenever that folder is opened again, in any tab and after a restart.
+//! So do its grouping and where its folders go (#309, #478) and its Details columns (#732, #1020),
+//! once picked there.
+//!
+//! What is remembered for a folder is for that folder alone, unless "Also apply to subfolders" is
+//! checked there (#2078, #2116). One rule says how a folder is shown, all of it (view, icon size,
+//! sort, grouping, folder order, columns) from one place:
+//! 1. what was picked in the folder itself;
+//! 2. else the nearest folder above it that has the box checked. One in between that has a view
+//!    of its own but no check is passed over: it speaks for itself only;
+//! 3. else the defaults in Settings.
+//!
+//! The first pick in a folder that follows one above it keeps the rest as it is shown there, and
+//! from then on the folder is on its own. Folders remembered before the box existed have it
+//! unchecked. A folder checked later reaches the folders inside it the next time they open.
 //!
 //! Stored in its own file, `%APPDATA%\Arke\folder_views.json`, next to `settings.json` rather than
 //! inside it:
@@ -13,27 +30,27 @@
 //! - a damaged file only loses the remembered views, never the settings.
 //!
 //! Like the settings, the file is read and written on background threads only (never the UI
-//! thread): reads at startup, writes after a short pause that merges a burst of changes.
+//! thread): reads at startup, writes after a short pause that merges a burst of changes
+//! (`json_store.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arke_core::sort::{MAX_SORT_KEYS, SortColumn, SortKey};
-use gpui::{App, AppContext, Context, Entity, Global, Task};
+use gpui::{App, AppContext, Context, Entity, Global};
 use serde::{Deserialize, Serialize};
 
+use crate::explorer::groups::Grouping;
 use crate::explorer::{IconSize, ViewMode};
-use crate::settings::SortBy;
+use crate::json_store::{self, JsonFile, JsonStore, Parsed};
+use crate::prefs::FolderColumns;
+use crate::settings::{FolderOrder, SortBy};
 
 /// How many folders are remembered; the least recently used one is forgotten first.
 pub(crate) const MAX_FOLDERS: usize = 1000;
 /// A burst of changes (clicking through sort columns) becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// How long startup waits for the file (read in the background, usually 1–2 ms), so the first
-/// window already opens its folder the remembered way. A slow `%APPDATA%` doesn't hold up the
-/// window: the views are applied once they arrive.
-const STARTUP_WAIT: Duration = Duration::from_millis(60);
 /// Written into the file so a later format can tell old files apart.
 const FILE_VERSION: u32 = 1;
 
@@ -47,8 +64,26 @@ pub(crate) struct FolderView {
     pub(crate) ascending: bool,
     /// Further sort keys (Shift+click in the header).
     pub(crate) then: [Option<SortKey>; MAX_SORT_KEYS - 1],
-    /// Grouping rows chosen for this folder; `None`: not grouped (the default).
-    pub(crate) group_rows: Option<bool>,
+    /// Its grouping, folder order and columns.
+    pub(crate) picked: Picked,
+}
+
+/// What a folder may set beyond its view and sort; `None` where it hasn't, which takes the
+/// settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Picked {
+    /// How its list is grouped (#402, #478, #995).
+    pub(crate) group: Option<Grouping>,
+    /// Where its folders go (#309).
+    pub(crate) folders: Option<FolderOrder>,
+    /// Its Details columns (#732, #1020).
+    pub(crate) columns: Option<FolderColumns>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Keys made on this thread, so a test can count the work of the code that makes them.
+    pub(crate) static KEY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The key a folder is remembered under. Windows paths are case-insensitive and the same folder
@@ -60,44 +95,10 @@ pub(crate) struct FolderView {
 ///
 /// The file saves each folder's path, not this key, so a change to the key is picked up on load.
 pub(crate) fn folder_key(path: &Path) -> String {
+    #[cfg(test)]
+    KEY_CALLS.with(|calls| calls.set(calls.get() + 1));
     let key = arke_core::path::key(path);
     arke_core::path::key(&arke_core::path::normalize(Path::new(&key)))
-}
-
-/// Errors reading or writing the folder views file. They are logged, never shown: losing the
-/// remembered views is an inconvenience, not something to stop the user for.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum FolderViewsError {
-    /// The file exists but could not be read.
-    #[error("could not read {}: {source}", .path.display())]
-    Read {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
-    /// The file is not JSON.
-    #[error("{} is not a folder views file: {source}", .path.display())]
-    Parse {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: serde_json::Error,
-    },
-    /// The views could not be serialized.
-    #[error("could not encode the folder views: {0}")]
-    Encode(#[source] serde_json::Error),
-    /// The file could not be written.
-    #[error("could not write {}: {source}", .path.display())]
-    Write {
-        /// The file being written.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
 }
 
 /// One folder as stored in the file. The path is kept as the user last saw it (not the lowercase
@@ -108,7 +109,7 @@ struct StoredFolder {
     view: ViewMode,
     /// Missing in files from before icon sizes, or unknown: large icons, as it always was. Explorer's
     /// four sizes are stored by name, sizes in between (the slider) as pixels.
-    #[serde(default, deserialize_with = "lenient_icon_size")]
+    #[serde(default, deserialize_with = "lenient")]
     icons: IconSize,
     sort_by: SortBy,
     #[serde(default)]
@@ -116,9 +117,111 @@ struct StoredFolder {
     /// Secondary and tertiary sort keys; left out when there are none. Older Arke ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     then_by: Vec<StoredKey>,
-    /// Grouping rows for this folder; left out when the folder has no choice of its own.
+    /// "Also apply to subfolders" is checked here; left out when it isn't, as in files from
+    /// before it. Older Arke ignores it.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    subfolders: bool,
+    /// Grouping picked here; left out when none was. One that can't be read (a newer Arke's) is
+    /// dropped, not the folder. Older Arke ignores these three.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    group: Option<StoredGroup>,
+    /// Where folders go, picked here.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    folders: Option<FolderOrder>,
+    /// Details columns set here.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    columns: Option<StoredColumns>,
+}
+
+/// A grouping as stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredGroup {
+    #[serde(default)]
+    on: bool,
+    /// Left out: by the sort's column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    group_rows: Option<bool>,
+    by: Option<SortBy>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    folders_own: bool,
+}
+
+impl StoredGroup {
+    fn from_grouping(g: Grouping) -> Self {
+        Self {
+            on: g.on,
+            by: g.by.map(SortBy::from_column),
+            folders_own: g.folders_own,
+        }
+    }
+
+    fn grouping(&self) -> Grouping {
+        Grouping {
+            on: self.on,
+            by: self.by.map(SortBy::column),
+            folders_own: self.folders_own,
+        }
+    }
+}
+
+/// Details columns as stored, by the keys `settings.json` uses for them (`prefs::Col::key`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredColumns {
+    /// The columns after Name that are shown.
+    #[serde(default)]
+    shown: Vec<String>,
+    /// The columns after Name, left to right.
+    #[serde(default)]
+    order: Vec<String>,
+    /// Widths given, in px.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    widths: std::collections::BTreeMap<String, u16>,
+}
+
+impl StoredColumns {
+    fn from_columns(columns: &FolderColumns) -> Self {
+        let (shown, order, widths) = columns.to_keys();
+        Self {
+            shown,
+            order,
+            widths: widths.into_iter().collect(),
+        }
+    }
+
+    fn columns(&self) -> FolderColumns {
+        let widths: Vec<(String, u16)> = self
+            .widths
+            .iter()
+            .map(|(key, width)| (key.clone(), *width))
+            .collect();
+        FolderColumns::from_keys(&self.shown, &self.order, &widths)
+    }
+}
+
+/// A value that can't be read (a newer Arke's, or a hand edit) falls back to the default rather
+/// than dropping the folder.
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// A further sort key as stored.
@@ -162,16 +265,9 @@ fn then_keys(primary: SortColumn, stored: &[StoredKey]) -> [Option<SortKey>; MAX
     out
 }
 
-/// An unknown icon size (edited by hand, or from a newer Arke) falls back to the default rather
-/// than dropping the folder.
-fn lenient_icon_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IconSize, D::Error> {
-    let value = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
-}
-
 /// The file: most recently used folder first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-struct StoredFile {
+pub(crate) struct StoredFile {
     version: u32,
     folders: Vec<StoredFolder>,
 }
@@ -180,6 +276,8 @@ struct Slot {
     /// The path as last recorded, for the file
     path: PathBuf,
     view: FolderView,
+    /// "Also apply to subfolders": the folders inside that have no view of their own take this one
+    subfolders: bool,
     /// Logical clock of the last use; the smallest is evicted first
     used: u64,
 }
@@ -224,11 +322,47 @@ impl FolderViews {
 
     /// The remembered view for `path`, counting this as a use (so folders that are opened often
     /// aren't the ones forgotten).
+    #[cfg(test)]
     pub(crate) fn get(&mut self, path: &Path) -> Option<FolderView> {
         let now = self.tick();
         let slot = self.slots.get_mut(&folder_key(path))?;
         slot.used = now;
         Some(slot.view)
+    }
+
+    /// How `path` is to be shown: its own remembered view, or that of the nearest folder above it
+    /// with "Also apply to subfolders" checked (see the module's rule). `None`: as the defaults in
+    /// Settings say. Counts as a use of the folder the view comes from, so one that only its
+    /// subfolders are opened of isn't forgotten. String work over the path's few ancestors; the
+    /// file system isn't asked.
+    pub(crate) fn resolve(&mut self, path: &Path) -> Option<FolderView> {
+        let now = self.tick();
+        for (depth, dir) in path.ancestors().enumerate() {
+            if dir.as_os_str().is_empty() {
+                break;
+            }
+            if let Some(slot) = self.slots.get_mut(&folder_key(dir))
+                && (depth == 0 || slot.subfolders)
+            {
+                slot.used = now;
+                return Some(slot.view);
+            }
+        }
+        None
+    }
+
+    /// Whether "Also apply to subfolders" is checked for `path`.
+    pub(crate) fn for_subfolders(&self, path: &Path) -> bool {
+        self.slots
+            .get(&folder_key(path))
+            .is_some_and(|slot| slot.subfolders)
+    }
+
+    /// Checks or unchecks it, for a folder that is remembered.
+    pub(crate) fn set_for_subfolders(&mut self, path: &Path, on: bool) {
+        if let Some(slot) = self.slots.get_mut(&folder_key(path)) {
+            slot.subfolders = on;
+        }
     }
 
     /// The remembered view for `path`, without counting it as a use.
@@ -237,53 +371,21 @@ impl FolderViews {
         self.slots.get(&folder_key(path)).map(|s| s.view)
     }
 
-    /// Remember `view` for `path`; past the cap, the least recently used folder is forgotten.
+    /// Remember `view` for `path`, whether it applies to its subfolders staying as it was; past
+    /// the cap, the least recently used folder is forgotten.
     pub(crate) fn insert(&mut self, path: &Path, view: FolderView) {
         let used = self.tick();
+        let key = folder_key(path);
+        let subfolders = self.slots.get(&key).is_some_and(|slot| slot.subfolders);
         self.slots.insert(
-            folder_key(path),
+            key,
             Slot {
                 path: path.to_path_buf(),
                 view,
+                subfolders,
                 used,
             },
         );
-        self.evict();
-    }
-
-    /// The folder's own grouping choice, if it has one (`None`: not grouped).
-    pub(crate) fn group_rows(&self, path: &Path) -> Option<bool> {
-        self.slots
-            .get(&folder_key(path))
-            .and_then(|slot| slot.view.group_rows)
-    }
-
-    /// Remember grouping for `path`, keeping the rest of its remembered view; `fallback` fills in
-    /// the rest when the folder has none yet.
-    pub(crate) fn set_group_rows(&mut self, path: &Path, value: bool, fallback: FolderView) {
-        let used = self.tick();
-        let key = folder_key(path);
-        if let Some(slot) = self.slots.get_mut(&key) {
-            slot.view.group_rows = Some(value);
-            slot.used = used;
-        } else {
-            self.slots.insert(
-                key,
-                Slot {
-                    path: path.to_path_buf(),
-                    view: FolderView {
-                        group_rows: Some(value),
-                        ..fallback
-                    },
-                    used,
-                },
-            );
-            self.evict();
-        }
-    }
-
-    /// Forgets the least recently used folders past the cap.
-    fn evict(&mut self) {
         while self.slots.len() > self.cap {
             let Some(oldest) = self
                 .slots
@@ -327,7 +429,15 @@ impl FolderViews {
                         .flatten()
                         .map(|k| StoredKey::from_key(*k))
                         .collect(),
-                    group_rows: s.view.group_rows,
+                    subfolders: s.subfolders,
+                    group: s.view.picked.group.map(StoredGroup::from_grouping),
+                    folders: s.view.picked.folders,
+                    columns: s
+                        .view
+                        .picked
+                        .columns
+                        .as_ref()
+                        .map(StoredColumns::from_columns),
                 })
                 .collect(),
         }
@@ -346,9 +456,14 @@ impl FolderViews {
                     column: folder.sort_by.column(),
                     ascending: !folder.descending,
                     then: then_keys(folder.sort_by.column(), &folder.then_by),
-                    group_rows: folder.group_rows,
+                    picked: Picked {
+                        group: folder.group.as_ref().map(StoredGroup::grouping),
+                        folders: folder.folders,
+                        columns: folder.columns.as_ref().map(StoredColumns::columns),
+                    },
                 },
             );
+            out.set_for_subfolders(&folder.path, folder.subfolders);
         }
         out
     }
@@ -357,58 +472,20 @@ impl FolderViews {
     fn merge_newer(&mut self, newer: &Self) {
         for slot in newer.by_recency().into_iter().rev() {
             self.insert(&slot.path, slot.view);
+            if slot.subfolders {
+                self.set_for_subfolders(&slot.path, true);
+            }
         }
     }
 }
 
-/// Parse the file. Entries that can't be read (an unknown view mode from a newer Arke, a mangled
-/// hand edit) are skipped one by one instead of losing every folder.
-fn parse(bytes: &[u8], path: &Path) -> Result<Vec<StoredFolder>, FolderViewsError> {
-    // Notepad and PowerShell add a byte order mark when saving UTF-8; serde_json rejects it
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|source| FolderViewsError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let folders = value
-        .get("folders")
-        .and_then(serde_json::Value::as_array)
-        .map_or_default(|list| {
-            list.iter()
-                .filter_map(|v| serde_json::from_value(v.clone()).ok())
-                .collect()
-        });
-    Ok(folders)
-}
-
-/// Read the file; a missing file is simply an empty memory (first run).
-pub(crate) fn load(path: &Path) -> Result<FolderViews, FolderViewsError> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FolderViews::default()),
-        Err(source) => {
-            return Err(FolderViewsError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    Ok(FolderViews::from_folders(parse(&bytes, path)?, MAX_FOLDERS))
-}
-
-/// Write through a temporary file and a rename, so a crash halfway never leaves a broken file.
-fn save(path: &Path, file: &StoredFile) -> Result<(), FolderViewsError> {
-    let write_err = |source| FolderViewsError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write_err)?;
-    }
-    let json = serde_json::to_vec_pretty(file).map_err(FolderViewsError::Encode)?;
-    let tmp = path.with_extension("json.tmp");
-    arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
+/// The views in the file as it is now, to only look at: nothing is copied aside or tried again,
+/// and a file that isn't there or can't be read has none.
+pub(crate) fn peek_file(path: &Path) -> FolderViews {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| json_store::object(&bytes, path))
+        .map_or_default(|file| FolderViewStore::parse(file).value)
 }
 
 /// `%APPDATA%\Arke\folder_views.json`, next to the settings (string work only).
@@ -419,19 +496,50 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// The app-wide memory. Tabs look up and record through it; it saves itself.
 pub(crate) struct FolderViewStore {
     views: FolderViews,
-    /// The file has been read (always true without a file)
-    loaded: bool,
+    file: JsonFile<StoredFile>,
     /// Bumped by [`Self::clear`], so tabs showing a remembered view go back to the defaults
     resets: u64,
-    path: Option<PathBuf>,
-    /// The save thread; started on the first save
-    writer: Option<flume::Sender<StoredFile>>,
-    save_task: Option<Task<()>>,
 }
 
 pub(crate) struct GlobalFolderViews(Entity<FolderViewStore>);
 
 impl Global for GlobalFolderViews {}
+
+impl JsonStore for FolderViewStore {
+    const NAME: &'static str = "folder-views";
+    const SAVE_DELAY: Option<Duration> = Some(SAVE_DELAY);
+    /// The window already opens its folder the remembered way. A slow `%APPDATA%` doesn't hold it
+    /// up: the views are applied once they arrive.
+    const BEFORE_WINDOW: bool = true;
+    type Read = FolderViews;
+    type Written = StoredFile;
+
+    fn parse(mut file: serde_json::Map<String, serde_json::Value>) -> Parsed<FolderViews> {
+        let folders = json_store::entries(&mut file, "folders");
+        Parsed {
+            value: FolderViews::from_folders(folders.value, MAX_FOLDERS),
+            whole: folders.whole,
+        }
+    }
+
+    fn file(&mut self) -> &mut JsonFile<StoredFile> {
+        &mut self.file
+    }
+
+    fn to_write(&self) -> StoredFile {
+        self.views.to_file()
+    }
+
+    /// Anything recorded in the meantime is newer and wins; a reset in the meantime means the user
+    /// wanted none of the old ones.
+    fn was_read(&mut self, mut read: FolderViews, cx: &mut Context<Self>) {
+        if self.resets == 0 {
+            read.merge_newer(&self.views);
+            self.views = read;
+        }
+        json_store::loaded(self, cx);
+    }
+}
 
 impl FolderViewStore {
     /// Create the app-wide memory and read the file in the background. `path` is `None` to keep
@@ -439,44 +547,11 @@ impl FolderViewStore {
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         let store = cx.new(|_| Self {
             views: FolderViews::default(),
-            loaded: path.is_none(),
+            file: JsonFile::default(),
             resets: 0,
-            path: path.clone(),
-            writer: None,
-            save_task: None,
         });
         cx.set_global(GlobalFolderViews(store.clone()));
-        let Some(path) = path else {
-            return store;
-        };
-        let (tx, rx) = flume::bounded::<FolderViews>(1);
-        let spawned = std::thread::Builder::new()
-            .name("folder-views-load".into())
-            .spawn(move || {
-                let views = load(&path).unwrap_or_else(|err| {
-                    // Keep the broken file for the user to look at; it is replaced on the next save
-                    log::warn!("{err}");
-                    FolderViews::default()
-                });
-                let _ = tx.send(views);
-            });
-        if spawned.is_err() {
-            store.update(cx, |store, cx| {
-                store.finish_loading(FolderViews::default(), cx);
-            });
-            return store;
-        }
-        // Only waiting on the background thread's answer here, never touching the file
-        if let Ok(views) = rx.recv_timeout(STARTUP_WAIT) {
-            store.update(cx, |store, cx| store.finish_loading(views, cx));
-            return store;
-        }
-        let weak = store.downgrade();
-        cx.spawn(async move |cx| {
-            let views = rx.recv_async().await.unwrap_or_default();
-            let _ = weak.update(cx, |store, cx| store.finish_loading(views, cx));
-        })
-        .detach();
+        json_store::open(&store, path, cx);
         store
     }
 
@@ -488,19 +563,13 @@ impl FolderViewStore {
         }
     }
 
-    /// The file arrived. Anything recorded in the meantime is newer and wins; a reset in the
-    /// meantime means the user wanted none of the old ones.
-    fn finish_loading(&mut self, mut loaded: FolderViews, cx: &mut Context<Self>) {
-        if self.resets == 0 {
-            loaded.merge_newer(&self.views);
-            self.views = loaded;
-        }
-        self.loaded = true;
-        cx.notify();
+    /// The app-wide memory as it is, for what is drawn from it; `None` before anything set it up.
+    pub(crate) fn get(cx: &App) -> Option<&Self> {
+        Some(cx.try_global::<GlobalFolderViews>()?.0.read(cx))
     }
 
     pub(crate) const fn loaded(&self) -> bool {
-        self.loaded
+        self.file.is_loaded()
     }
 
     pub(crate) const fn resets(&self) -> u64 {
@@ -511,29 +580,24 @@ impl FolderViewStore {
         self.views.len()
     }
 
-    /// The remembered view for `path` (a use for the least-recently-used order). The new order is
-    /// only kept in memory until the next save: opening a folder alone doesn't write the file.
-    pub(crate) fn lookup(&mut self, path: &Path) -> Option<FolderView> {
-        self.views.get(path)
+    /// How `path` is to be shown, its own view or that of a folder above it that applies to it
+    /// ([`FolderViews::resolve`]; a use for the least-recently-used order). The new order is only
+    /// kept in memory until the next save: opening a folder alone doesn't write the file.
+    pub(crate) fn resolve(&mut self, path: &Path) -> Option<FolderView> {
+        self.views.resolve(path)
     }
 
-    /// The folder's own grouping choice, if it has one (`None`: not grouped). Doesn't
-    /// count as a use: asking about grouping isn't opening the folder.
-    pub(crate) fn group_rows(&self, path: &Path) -> Option<bool> {
-        self.views.group_rows(path)
+    /// Whether "Also apply to subfolders" is checked for `path`.
+    pub(crate) fn for_subfolders(&self, path: &Path) -> bool {
+        self.views.for_subfolders(path)
     }
 
-    /// Remember grouping for `path` and save soon. Kept apart from the "remember view" setting:
-    /// picking grouping for a folder works even with that off.
-    pub(crate) fn set_group_rows(
-        &mut self,
-        path: &Path,
-        value: bool,
-        fallback: FolderView,
-        cx: &mut Context<Self>,
-    ) {
-        self.views.set_group_rows(path, value, fallback);
-        self.schedule_save(cx);
+    /// Checks or unchecks "Also apply to subfolders" for `path`, which is remembered, and saves
+    /// soon. Doesn't notify, as [`Self::record`]: tabs in the folders inside change when they next
+    /// open them.
+    pub(crate) fn set_for_subfolders(&mut self, path: &Path, on: bool, cx: &mut Context<Self>) {
+        self.views.set_for_subfolders(path, on);
+        json_store::changed(self, cx);
     }
 
     /// The remembered view for `path` without touching the order.
@@ -546,60 +610,27 @@ impl FolderViewStore {
     /// another tab picked a view.
     pub(crate) fn record(&mut self, path: &Path, view: FolderView, cx: &mut Context<Self>) {
         self.views.insert(path, view);
-        self.schedule_save(cx);
+        json_store::changed(self, cx);
     }
 
     /// Forget every folder ("Reset folder views").
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.views.clear();
         self.resets += 1;
-        self.schedule_save(cx);
+        json_store::changed(self, cx);
         cx.notify();
-    }
-
-    fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() {
-            return;
-        }
-        // A newer change replaces the save that hasn't happened yet
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer());
-        }));
-    }
-
-    fn send_to_writer(&mut self) {
-        let Some(path) = self.path.clone() else {
-            return;
-        };
-        let file = self.views.to_file();
-        let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<StoredFile>();
-            // One thread writes everything in order, so an older snapshot can never land after a
-            // newer one. It ends when the store (the sender) goes away.
-            crate::explorer::spawn_thread("folder-views-save", move || {
-                while let Ok(mut file) = rx.recv() {
-                    // Only the newest snapshot matters
-                    while let Ok(newer) = rx.try_recv() {
-                        file = newer;
-                    }
-                    if let Err(err) = save(&path, &file) {
-                        log::warn!("{err}");
-                    }
-                }
-            });
-            tx
-        });
-        if writer.send(file).is_err() {
-            // The thread couldn't start; try again on the next save
-            self.writer = None;
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folders in a file's contents that can be read.
+    fn parse(bytes: &[u8], path: &Path) -> Option<Vec<StoredFolder>> {
+        let mut file = json_store::object(bytes, path)?;
+        Some(json_store::entries(&mut file, "folders").value)
+    }
 
     fn fv(view: ViewMode, column: SortColumn, ascending: bool) -> FolderView {
         FolderView {
@@ -608,7 +639,7 @@ mod tests {
             column,
             ascending,
             then: [None; MAX_SORT_KEYS - 1],
-            group_rows: None,
+            picked: Picked::default(),
         }
     }
 
@@ -697,7 +728,7 @@ mod tests {
             Path::new(r"D:\Music"),
             fv(ViewMode::Columns, SortColumn::Modified, false),
         );
-        save(&path, &views.to_file()).unwrap();
+        json_store::write(&path, &views.to_file()).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         let music = text.find(r"D:\\Music").unwrap();
@@ -705,7 +736,7 @@ mod tests {
         assert!(music < old, "most recent first:\n{text}");
         assert!(text.contains(r#""sort_by": "modified""#), "{text}");
 
-        let mut back = load(&path).unwrap();
+        let mut back = peek_file(&path);
         assert_eq!(back.to_file(), views.to_file());
         assert_eq!(
             back.get(Path::new(r"d:\music\")),
@@ -717,9 +748,9 @@ mod tests {
         assert!(tight.peek(Path::new(r"C:\Old")).is_none());
         assert!(tight.peek(Path::new(r"D:\Music")).is_some());
 
-        // No file yet: empty, not an error
+        // No file yet: empty
         std::fs::remove_file(&path).unwrap();
-        assert!(load(&path).unwrap().is_empty());
+        assert!(peek_file(&path).is_empty());
     }
 
     /// Secondary sort keys survive the file; repeats and extras from a hand edit are dropped, and a
@@ -792,10 +823,9 @@ mod tests {
             Some(fv(ViewMode::Columns, SortColumn::Type, true)),
             "descending is optional"
         );
-        assert!(matches!(
-            parse(b"{not json", path),
-            Err(FolderViewsError::Parse { .. })
-        ));
+        let read = json_store::object(&bytes, path).unwrap();
+        assert!(!FolderViewStore::parse(read).whole, "the one left out");
+        assert!(parse(b"{not json", path).is_none());
         assert!(parse(b"{}", path).unwrap().is_empty());
     }
 
@@ -869,59 +899,162 @@ mod tests {
         );
     }
 
-    /// Grouping is kept per folder next to the remembered view, survives the file, and setting it
-    /// keeps the folder's view and sort; folders without one have no entry.
+    fn grouped_by(by: Option<SortColumn>) -> Grouping {
+        Grouping {
+            on: true,
+            by,
+            folders_own: false,
+        }
+    }
+
+    /// #2078, #2116: a folder's view is its own unless its box is checked; then every folder
+    /// below without one of its own takes all of it. A folder in between with a view but no
+    /// check is passed over, one that is checked takes over from there down.
     #[test]
-    fn grouping_is_remembered_per_folder() {
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_checked_folder_reaches_every_folder_below_it() {
         let mut views = FolderViews::default();
-        assert_eq!(views.group_rows(Path::new(r"C:\a")), None);
-        let fallback = fv(ViewMode::Icons, SortColumn::Size, false);
-        views.set_group_rows(Path::new(r"C:\a"), true, fallback);
-        assert_eq!(views.group_rows(Path::new(r"C:\a")), Some(true));
-        assert_eq!(views.group_rows(Path::new(r"C:\b")), None);
-        assert_eq!(
-            views.get(Path::new(r"C:\a")),
-            Some(FolderView {
-                group_rows: Some(true),
-                ..fallback
-            })
-        );
+        let deep = Path::new(r"c:\a\b\c\d");
+        assert_eq!(views.resolve(deep), None);
+        let mut top = fv(ViewMode::Icons, SortColumn::Size, false);
+        top.picked.folders = Some(FolderOrder::Mixed);
+        top.picked.group = Some(grouped_by(None));
+        views.insert(Path::new(r"C:\a"), top);
+        assert_eq!(views.resolve(Path::new(r"C:\a")), Some(top));
+        assert_eq!(views.resolve(deep), None, "unchecked: for itself only");
 
-        // Setting it on a remembered folder keeps its view and sort.
-        let columns = fv(ViewMode::Columns, SortColumn::Type, true);
-        views.insert(Path::new(r"C:\b"), columns);
-        views.set_group_rows(Path::new(r"C:\b"), false, fallback);
-        assert_eq!(
-            views.get(Path::new(r"C:\b")),
-            Some(FolderView {
-                group_rows: Some(false),
-                ..columns
-            })
-        );
+        views.set_for_subfolders(Path::new(r"C:\A\"), true);
+        assert!(views.for_subfolders(Path::new(r"C:\a")));
+        assert_eq!(views.resolve(deep), Some(top), "all of it, grouping too");
 
-        // Round-trips through the file; the field is left out where there is no choice.
+        // One in between has its own view: the others go on following the top.
+        let middle = fv(ViewMode::Details, SortColumn::Modified, false);
+        views.insert(Path::new(r"C:\a\b"), middle);
+        assert_eq!(
+            views.resolve(Path::new(r"C:\a\b")),
+            Some(middle),
+            "nothing of the top's is mixed in"
+        );
+        assert_eq!(views.resolve(deep), Some(top));
+        views.set_for_subfolders(Path::new(r"C:\a\b"), true);
+        assert_eq!(views.resolve(deep), Some(middle), "the nearest checked one");
+
+        // Another view picked there keeps the check.
+        views.insert(Path::new(r"C:\a\b"), icons());
+        assert_eq!(views.resolve(deep), Some(icons()));
+        views.set_for_subfolders(Path::new(r"C:\a\b"), false);
+        views.set_for_subfolders(Path::new(r"C:\a"), false);
+        assert_eq!(views.resolve(deep), None);
+        // Elsewhere: nothing.
+        views.set_for_subfolders(Path::new(r"C:\a"), true);
+        assert_eq!(views.resolve(Path::new(r"D:\a\b")), None);
+        assert_eq!(views.resolve(Path::new(r"C:\ab")), None);
+    }
+
+    /// The check is saved, left out where it isn't set, and unchecked in files from before it: no
+    /// folder remembered by an older Arke reaches the ones inside it.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn the_check_for_subfolders_round_trips_and_old_files_have_none() {
         let path = Path::new("folder_views.json");
-        let json = serde_json::to_vec(&views.to_file()).unwrap();
-        let text = String::from_utf8_lossy(&json);
-        assert!(text.contains(r#""group_rows":true"#), "{text}");
-        assert!(text.contains(r#""group_rows":false"#), "{text}");
-        let mut back = FolderViews::from_folders(parse(&json, path).unwrap(), MAX_FOLDERS);
-        assert_eq!(
-            back.get(Path::new(r"C:\a")).and_then(|v| v.group_rows),
-            Some(true)
-        );
-        assert_eq!(
-            back.get(Path::new(r"C:\b")).and_then(|v| v.group_rows),
-            Some(false)
-        );
-        assert_eq!(
-            back.get(Path::new(r"C:\b")).map(|v| v.view),
-            Some(ViewMode::Columns)
-        );
+        let mut views = FolderViews::default();
+        views.insert(Path::new(r"C:\tree"), icons());
+        views.set_for_subfolders(Path::new(r"C:\tree"), true);
+        views.insert(Path::new(r"C:\plain"), icons());
+        let text = serde_json::to_string(&views.to_file()).unwrap();
+        assert_eq!(text.matches(r#""subfolders":true"#).count(), 1, "{text}");
+        assert_eq!(text.matches("subfolders").count(), 1, "{text}");
+        let mut back = FolderViews::from_folders(parse(text.as_bytes(), path).unwrap(), 9);
+        assert_eq!(back.resolve(Path::new(r"C:\tree\in")), Some(icons()));
+        assert_eq!(back.resolve(Path::new(r"C:\plain\in")), None);
 
-        // An entry from an older file has no choice: not grouped.
-        let old = br#"{"folders": [{"path": "C:\\c", "view": "icons", "sort_by": "name"}]}"#;
-        let views = FolderViews::from_folders(parse(old, path).unwrap(), MAX_FOLDERS);
-        assert_eq!(views.group_rows(Path::new(r"C:\c")), None);
+        let old = br#"{"version": 1, "folders": [
+            {"path": "C:\\old", "view": "icons", "sort_by": "name"},
+            {"path": "C:\\odd", "view": "icons", "sort_by": "name", "subfolders": "yes"}
+        ]}"#;
+        let mut views = FolderViews::from_folders(parse(old, path).unwrap(), 9);
+        assert_eq!(
+            views.len(),
+            2,
+            "one that can't be read drops only the check"
+        );
+        for dir in [r"C:\old", r"C:\odd"] {
+            assert!(!views.for_subfolders(Path::new(dir)), "{dir}");
+            assert_eq!(views.resolve(&Path::new(dir).join("in")), None, "{dir}");
+        }
+
+        // A view picked before the file was read keeps the check that was in it.
+        let mut early = FolderViews::default();
+        let details = fv(ViewMode::Details, SortColumn::Name, false);
+        early.insert(Path::new(r"C:\tree"), details);
+        back.merge_newer(&early);
+        assert_eq!(back.resolve(Path::new(r"C:\tree\in")), Some(details));
+    }
+
+    /// A checked folder whose subfolders are opened isn't the one forgotten, though it isn't
+    /// opened itself.
+    #[test]
+    fn opening_a_subfolder_keeps_the_folder_it_follows() {
+        let mut views = FolderViews::with_cap(2);
+        let tree = Path::new("/tree");
+        views.insert(tree, icons());
+        views.set_for_subfolders(tree, true);
+        views.insert(Path::new("/one"), icons());
+        assert!(views.resolve(Path::new("/tree/in")).is_some());
+        views.insert(Path::new("/two"), icons());
+        assert!(views.peek(tree).is_some());
+        assert!(views.peek(Path::new("/one")).is_none());
+    }
+
+    /// Grouping, folder order and columns survive the file, are left out when not set, and one
+    /// that can't be read drops only itself.
+    #[test]
+    fn picked_settings_round_trip() {
+        use crate::prefs::{Col, FolderColumns};
+        let mut columns = FolderColumns::from_keys(&[], &[], &[]);
+        columns.set_shown(Col::Size, true);
+        columns.set_shown(Col::Dimensions, true);
+        columns.set_width(Col::Size, Some(gpui::px(140.)));
+        let mut set = fv(ViewMode::Details, SortColumn::Name, true);
+        set.picked = Picked {
+            group: Some(Grouping {
+                on: true,
+                by: Some(SortColumn::Modified),
+                folders_own: true,
+            }),
+            folders: Some(FolderOrder::AlwaysFirst),
+            columns: Some(columns),
+        };
+        let mut views = FolderViews::default();
+        views.insert(Path::new(r"C:\set"), set);
+        views.insert(Path::new(r"C:\plain"), icons());
+        let text = serde_json::to_string(&views.to_file()).unwrap();
+        assert_eq!(text.matches("\"group\"").count(), 1, "{text}");
+        assert!(text.contains(r#""folders":"always_first""#), "{text}");
+        let mut back =
+            FolderViews::from_folders(parse(text.as_bytes(), Path::new("x")).unwrap(), 9);
+        assert_eq!(back.get(Path::new(r"C:\set")), Some(set));
+        assert_eq!(back.get(Path::new(r"C:\plain")), Some(icons()));
+        let shown = back
+            .get(Path::new(r"C:\set"))
+            .and_then(|v| v.picked.columns)
+            .unwrap();
+        assert!(shown.shown(Col::Size) && shown.shown(Col::Dimensions));
+        assert!(!shown.shown(Col::Modified));
+        assert_eq!(shown.user_width(Col::Size), Some(gpui::px(140.)));
+
+        let odd = br#"{"folders": [{"path": "C:\\o", "view": "details", "sort_by": "name",
+            "group": {"on": true, "by": "hologram"}, "folders": "sideways",
+            "columns": {"shown": ["size", "nonsense"], "widths": {"size": 90}}}]}"#;
+        let mut views = FolderViews::from_folders(parse(odd, Path::new("x")).unwrap(), 9);
+        let view = views.get(Path::new(r"C:\o")).unwrap();
+        assert_eq!(
+            view.picked.group, None,
+            "an unknown column drops the grouping"
+        );
+        assert_eq!(view.picked.folders, None);
+        let columns = view.picked.columns.unwrap();
+        assert!(columns.shown(Col::Size) && !columns.shown(Col::Type));
+        assert_eq!(columns.order(), Col::MOVABLE, "no order: the default one");
     }
 }

@@ -1,5 +1,10 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Directory entries ([`Entry`]) and the process-wide rules for which ones count as hidden.
 
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
@@ -18,6 +23,9 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
     /// Creation time. Comes with the listing; other sources (search results) may not have it.
     pub created: Option<SystemTime>,
+    /// When anything about the item last changed, its name, place and times included; `None`
+    /// where the listing doesn't say (servers, search results). See [`Self::last_changed`].
+    pub changed: Option<SystemTime>,
     /// Windows `FILE_ATTRIBUTE_*` bits; 0 on other platforms.
     pub attributes: u32,
     /// Unix `st_mode`, file type bits included, so a file whose permissions are all off still has
@@ -40,7 +48,7 @@ pub enum EntryKind {
     File,
     /// Symlink or junction (a Windows reparse point).
     Link {
-        /// The link target is a folder (the reparse point has the directory attribute).
+        /// The link target is a folder (Windows: the reparse point has the directory attribute).
         is_dir: bool,
     },
 }
@@ -81,6 +89,8 @@ const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x4_0000;
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
 /// Cloud file pinned with "Always keep on this device".
 const FILE_ATTRIBUTE_PINNED: u32 = 0x8_0000;
+/// Cloud file set to "Free up space" (kept online-only).
+const FILE_ATTRIBUTE_UNPINNED: u32 = 0x10_0000;
 /// Has a reparse point. Cloud Files placeholders are reparse points with a cloud tag, so a plain
 /// file without one inside a sync root hasn't been taken over by the sync client yet.
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -93,6 +103,9 @@ pub enum CloudSync {
     /// A plain file the sync client hasn't converted to a placeholder: not synced yet, or held
     /// back by an error (name not allowed, too large, ...).
     NotSynced,
+    /// A folder holding something online-only. Once opened it is a folder like any other by its
+    /// attributes, whatever is in it.
+    OnlineOnly,
 }
 
 /// Cloud state of one item, as shown after its name.
@@ -137,11 +150,7 @@ impl Entry {
         attributes: u32,
     ) -> Self {
         let name: Arc<str> = name.into();
-        let sort_key: Arc<str> = if name.chars().any(char::is_uppercase) {
-            name.to_lowercase().into()
-        } else {
-            Arc::clone(&name)
-        };
+        let sort_key = lowercase(&name);
         Self {
             name,
             sort_key,
@@ -149,6 +158,7 @@ impl Entry {
             size,
             modified,
             created: None,
+            changed: None,
             attributes,
             mode: 0,
             collation: OnceLock::new(),
@@ -191,6 +201,7 @@ impl Entry {
     pub fn renamed(&self, name: &str) -> Self {
         Self {
             created: self.created,
+            changed: self.changed,
             ..Self::new(name, self.kind, self.size, self.modified, self.attributes)
         }
     }
@@ -200,6 +211,20 @@ impl Entry {
     pub const fn with_created(mut self, created: Option<SystemTime>) -> Self {
         self.created = created;
         self
+    }
+
+    /// The same entry with the time of its last change ([`Self::changed`]).
+    #[must_use]
+    pub const fn with_changed(mut self, changed: Option<SystemTime>) -> Self {
+        self.changed = changed;
+        self
+    }
+
+    /// When the item last changed or came here, as well as the listing tells. A copy keeps the
+    /// modified date of what it was made from, so that date alone says nothing of when a file
+    /// came; where the listing has no time for every change, the creation date does for a copy.
+    pub fn last_changed(&self) -> Option<SystemTime> {
+        self.changed.or_else(|| self.modified.max(self.created))
     }
 
     /// The same entry with a Unix `st_mode` ([`Self::mode`]).
@@ -215,16 +240,21 @@ impl Entry {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let meta = entry.metadata().ok()?;
-        Some(Self::from_metadata(&name, &meta))
+        Some(Self::from_metadata(&name, &meta, || entry.path()))
     }
 
-    /// Builds from metadata read without following links (`symlink_metadata`).
-    pub(crate) fn from_metadata(name: &str, meta: &std::fs::Metadata) -> Self {
+    /// Builds from metadata read without following links (`symlink_metadata`). `path` gives the
+    /// item's whole path; only a link's is asked for.
+    pub(crate) fn from_metadata(
+        name: &str,
+        meta: &std::fs::Metadata,
+        path: impl FnOnce() -> PathBuf,
+    ) -> Self {
         let attributes = attributes_of(meta);
         let ft = meta.file_type();
         let kind = if ft.is_symlink() {
             EntryKind::Link {
-                is_dir: is_dir_link(meta),
+                is_dir: is_dir_link(meta, path),
             }
         } else if ft.is_dir() {
             EntryKind::Dir
@@ -238,6 +268,7 @@ impl Entry {
         };
         Self::new(name, kind, size, meta.modified().ok(), attributes)
             .with_created(meta.created().ok())
+            .with_changed(changed_of(meta))
             .with_mode(mode_of(meta))
     }
 
@@ -272,7 +303,22 @@ impl Entry {
         if self.is_hidden() && self.is_system() && !show_protected {
             return true;
         }
-        !show_hidden && (self.is_hidden() || (dot_hidden && self.name.starts_with('.')))
+        !show_hidden && self.counts_as_hidden(&self.name, dot_hidden)
+    }
+
+    /// Whether this entry, named `name`, is one "Show hidden items" is about.
+    fn counts_as_hidden(&self, name: &str, dot_hidden: bool) -> bool {
+        self.is_hidden() || (dot_hidden && name.starts_with('.'))
+    }
+
+    /// Whether this entry is shown only because hidden items are (see [`Self::concealed`]), so it
+    /// is drawn dimmed. Told by its own name: a nested tree row (see [`crate::tree`]) is named by
+    /// its path.
+    pub fn dimmed(&self) -> bool {
+        self.counts_as_hidden(
+            crate::tree::leaf(&self.name),
+            DOT_HIDDEN.load(Ordering::Relaxed),
+        )
     }
 
     /// Has the System attribute.
@@ -291,9 +337,33 @@ impl Entry {
             != 0
     }
 
+    /// This entry as it will be once its cloud content is downloaded: the attributes that say it
+    /// is online-only taken away. For asking what it would show (a thumbnail of what kind) without
+    /// reading it (#1317).
+    #[must_use]
+    pub fn as_downloaded(&self) -> Self {
+        let mut local = self.clone();
+        local.attributes &= !(FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | FILE_ATTRIBUTE_OFFLINE);
+        local
+    }
+
     /// Cloud file pinned with "Always keep on this device" (attributes only).
     pub const fn is_cloud_pinned(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_PINNED != 0
+    }
+
+    /// The attribute bits the cloud state shown after the name comes from: online-only (recall
+    /// and offline bits), pinned and unpinned. Two entries of one item that differ here draw a
+    /// different mark.
+    pub const fn cloud_attributes(&self) -> u32 {
+        self.attributes
+            & (FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                | FILE_ATTRIBUTE_PINNED
+                | FILE_ATTRIBUTE_UNPINNED)
     }
 
     /// Whether this item might have a sync state worth reading per item: a local Cloud Files
@@ -322,6 +392,7 @@ impl Entry {
         Some(match sync {
             Some(CloudSync::Syncing) => CloudStatus::Syncing,
             Some(CloudSync::NotSynced) => CloudStatus::NotSynced,
+            Some(CloudSync::OnlineOnly) => CloudStatus::OnlineOnly,
             None if self.is_cloud_pinned() => CloudStatus::Pinned,
             None => CloudStatus::Local,
         })
@@ -360,6 +431,26 @@ impl Entry {
             Some(ix) => &name[ix + 1..],
         }
     }
+}
+
+/// `name` in lowercase, the same `Arc` when it has no capitals. Run for every item listed, so an
+/// ASCII name (nearly all of them) takes one allocation and no walk over its `char`s.
+fn lowercase(name: &Arc<str>) -> Arc<str> {
+    if !name.is_ascii() {
+        return if name.chars().any(char::is_uppercase) {
+            name.to_lowercase().into()
+        } else {
+            Arc::clone(name)
+        };
+    }
+    if !name.bytes().any(|b| b.is_ascii_uppercase()) {
+        return Arc::clone(name);
+    }
+    let mut lower: Arc<str> = Arc::from(&**name);
+    if let Some(lower) = Arc::get_mut(&mut lower) {
+        lower.make_ascii_lowercase();
+    }
+    lower
 }
 
 /// Read-only attribute bit.
@@ -449,6 +540,21 @@ fn mode_of(_meta: &std::fs::Metadata) -> u32 {
     0
 }
 
+/// The inode's change time, which nothing but the kernel sets.
+#[cfg(unix)]
+fn changed_of(meta: &std::fs::Metadata) -> Option<SystemTime> {
+    use std::os::unix::fs::MetadataExt;
+    let secs = u64::try_from(meta.ctime()).ok()?;
+    let nanos = u32::try_from(meta.ctime_nsec()).ok()?;
+    SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::new(secs, nanos))
+}
+
+/// `std` doesn't tell it; the listings of [`crate::winfs`] do.
+#[cfg(not(unix))]
+fn changed_of(_meta: &std::fs::Metadata) -> Option<SystemTime> {
+    None
+}
+
 #[cfg(windows)]
 fn attributes_of(meta: &std::fs::Metadata) -> u32 {
     use std::os::windows::fs::MetadataExt;
@@ -461,14 +567,16 @@ fn attributes_of(_meta: &std::fs::Metadata) -> u32 {
 }
 
 #[cfg(windows)]
-fn is_dir_link(meta: &std::fs::Metadata) -> bool {
+fn is_dir_link(meta: &std::fs::Metadata, _path: impl FnOnce() -> PathBuf) -> bool {
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     attributes_of(meta) & FILE_ATTRIBUTE_DIRECTORY != 0
 }
 
+/// A symlink doesn't say what it points at, so the target is asked: a second stat, for links
+/// only. One that leads nowhere (or can't be followed) is no folder.
 #[cfg(not(windows))]
-fn is_dir_link(_meta: &std::fs::Metadata) -> bool {
-    false
+fn is_dir_link(_meta: &std::fs::Metadata, path: impl FnOnce() -> PathBuf) -> bool {
+    std::fs::metadata(path()).is_ok_and(|target| target.is_dir())
 }
 
 #[cfg(test)]
@@ -496,6 +604,45 @@ mod tests {
         assert_eq!(e.extension(), "");
         let e = Entry::new(format!("a.b{sep}Notes.TXT"), EntryKind::File, 1, None, 0);
         assert_eq!(e.extension(), "txt");
+    }
+
+    /// The sort key is the name in lowercase, whatever its script, and the name itself (not a
+    /// copy) when there is nothing to change.
+    #[test]
+    fn the_sort_key_is_the_name_in_lowercase() {
+        for name in [
+            "",
+            "Report 12 FINAL.Txt",
+            "ÉCLAIR.TXT",
+            "ΟΔΟΣ.md",
+            "İstanbul",
+            "報告 A.docx",
+            "\u{1F389} Party",
+            "ｆｕｌｌ Ｗｉｄｅ",
+            "\u{FFFD}B",
+        ] {
+            let entry = Entry::new(name, EntryKind::File, 0, None, 0);
+            assert_eq!(*entry.sort_key, *name.to_lowercase(), "{name}");
+        }
+        for name in ["plain-name_01.txt", "報告.docx", "éclair"] {
+            let entry = Entry::new(name, EntryKind::File, 0, None, 0);
+            assert!(Arc::ptr_eq(&entry.name, &entry.sort_key), "{name}");
+        }
+    }
+
+    /// Where the listing has a time for every change, that is when it last changed. Elsewhere it
+    /// is the later of the dates there are: a copy keeps the modified date, not the creation date.
+    #[test]
+    fn the_last_change_is_told_as_well_as_the_listing_can() {
+        let at = |secs| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        let file = |modified| Entry::new("a.txt", EntryKind::File, 1, modified, 0);
+        assert_eq!(file(None).last_changed(), None);
+        assert_eq!(file(at(5)).last_changed(), at(5));
+        let copied = file(at(5)).with_created(at(9));
+        assert_eq!(copied.last_changed(), at(9));
+        assert_eq!(copied.with_changed(at(7)).last_changed(), at(7));
+        let renamed = file(at(5)).with_changed(at(7)).renamed("b.txt");
+        assert_eq!(renamed.last_changed(), at(7));
     }
 
     /// As `ls -l` writes them, special bits in the `x` places; the file type bits don't show.
@@ -538,6 +685,42 @@ mod tests {
             .find_map(|e| Entry::from_dir_entry(&e.unwrap()))
             .unwrap();
         assert_eq!(entry.attributes_shown(), "rw-r-----");
+    }
+
+    /// A symlink to a folder is a folder, listed or stat'ed, as on Windows (#1703); one to a file,
+    /// or to nothing, is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_folder_is_a_folder() {
+        use crate::filetype::{FileKind, file_kind};
+        use crate::fs::{Fs, RealFs};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::create_dir(at("real")).unwrap();
+        std::fs::write(at("notes.txt"), b"x").unwrap();
+        symlink(at("real"), at("to-folder")).unwrap();
+        symlink("to-folder", at("to-link")).unwrap();
+        symlink("notes.txt", at("to-file")).unwrap();
+        symlink("gone", at("to-nothing")).unwrap();
+        let listed: Vec<Entry> = RealFs
+            .read_dir(dir.path())
+            .unwrap()
+            .collect::<std::io::Result<_>>()
+            .unwrap();
+        for (name, is_dir) in [
+            ("to-folder", true),
+            ("to-link", true),
+            ("to-file", false),
+            ("to-nothing", false),
+        ] {
+            let in_list = listed.iter().find(|e| &*e.name == name).unwrap();
+            let alone = RealFs.stat(&at(name)).unwrap();
+            for entry in [in_list, &alone] {
+                assert_eq!(entry.kind, EntryKind::Link { is_dir }, "{name}");
+                assert_eq!(file_kind(entry) == FileKind::Folder, is_dir, "{name}");
+            }
+        }
     }
 
     #[test]
@@ -612,6 +795,21 @@ mod tests {
             local.cloud_status(true, Some(CloudSync::NotSynced)),
             Some(CloudStatus::NotSynced)
         );
+    }
+
+    /// Only the bits the mark comes from: pinning an item changes them, writing to it doesn't.
+    #[test]
+    fn cloud_attributes_are_the_bits_the_mark_comes_from() {
+        let attrs = |bits| Entry::new("a.txt", EntryKind::File, 1, None, bits);
+        let local = attrs(FILE_ATTRIBUTE_REPARSE_POINT);
+        let pinned = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_PINNED);
+        let freed = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_UNPINNED);
+        assert_ne!(local.cloud_attributes(), pinned.cloud_attributes());
+        assert_ne!(pinned.cloud_attributes(), freed.cloud_attributes());
+        let archived = attrs(FILE_ATTRIBUTE_REPARSE_POINT | 0x20);
+        assert_eq!(local.cloud_attributes(), archived.cloud_attributes());
+        let online = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS);
+        assert_ne!(local.cloud_attributes(), online.cloud_attributes());
     }
 
     #[test]

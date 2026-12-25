@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Which programs have a file or folder open, from `/proc`, as `fuser` and `lsof` find them: a
 //! program's open files, its current folder and the program file it runs. Only the user's own
 //! programs can be looked into, which are the ones the user can close.
@@ -48,6 +52,42 @@ pub fn is_being_written(path: &Path) -> bool {
     uses_in(Path::new("/proc"), path, NONE)
         .iter()
         .any(|&(_, how)| how == Use::Writes)
+}
+
+/// A file among `paths`, or inside the folders among them, that a program, this one too, has open
+/// for writing. The programs are looked through once, however many paths there are.
+pub fn written_among(paths: &[PathBuf]) -> Option<PathBuf> {
+    written_among_in(Path::new("/proc"), paths)
+}
+
+fn written_among_in(proc: &Path, paths: &[PathBuf]) -> Option<PathBuf> {
+    let wanted: Vec<PathBuf> = paths
+        .iter()
+        .flat_map(|path| std::iter::once(path.clone()).chain(std::fs::canonicalize(path).ok()))
+        .collect();
+    for process in std::fs::read_dir(proc).ok()?.filter_map(Result::ok) {
+        let is_process = process
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.parse::<u32>().is_ok());
+        if !is_process {
+            continue;
+        }
+        let process = process.path();
+        let Ok(fds) = std::fs::read_dir(process.join("fd")) else {
+            continue;
+        };
+        for fd in fds.filter_map(Result::ok) {
+            let Ok(target) = std::fs::read_link(fd.path()) else {
+                continue;
+            };
+            let info = process.join("fdinfo").join(fd.file_name());
+            if is_wanted(&target, &wanted) && opened_for_writing(&info) {
+                return Some(target);
+            }
+        }
+    }
+    None
 }
 
 fn holders_in(proc: &Path, path: &Path, own: u32) -> Vec<Holder> {
@@ -257,6 +297,14 @@ mod tests {
             uses(&disk.join("sub")),
             [(20, Use::Writes), (30, Use::Runs)]
         );
+
+        let written = |paths: &[&PathBuf]| {
+            let paths: Vec<PathBuf> = paths.iter().map(|p| (*p).clone()).collect();
+            written_among_in(&proc, &paths)
+        };
+        assert_eq!(written(&[&other]), Some(other));
+        assert_eq!(written(&[&disk.join("sub")]), Some(log));
+        assert_eq!(written(&[&disk.join("nothing")]), None);
     }
 
     /// A file this test writes is found open for writing by another process, and reading only

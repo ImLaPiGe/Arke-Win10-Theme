@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Properties window (`properties.rs`): what it shows for one item, several
 //! items, folders and drives, and that every change applies at once and reports failures.
 
@@ -30,6 +34,15 @@ pub(super) fn props<'a>(
     shell: &Arc<FakeShell>,
     targets: &[(&str, bool)],
 ) -> (Entity<Properties>, &'a mut VisualTestContext) {
+    props_with(cx, services(fs, shell), targets)
+}
+
+/// [`props`] with other services than a disk's.
+pub(super) fn props_with<'a>(
+    cx: &'a mut TestAppContext,
+    services: Services,
+    targets: &[(&str, bool)],
+) -> (Entity<Properties>, &'a mut VisualTestContext) {
     arke_core::fs::mark_ui_thread();
     rust_i18n::set_locale("en");
     cx.executor().allow_parking();
@@ -37,7 +50,6 @@ pub(super) fn props<'a>(
         crate::text_input::bind_keys(cx);
         crate::explorer::bind_keys(cx);
     });
-    let services = services(fs, shell);
     let targets: Vec<(PathBuf, bool)> = targets
         .iter()
         .map(|(p, dir)| (PathBuf::from(p), *dir))
@@ -522,6 +534,107 @@ fn the_name_is_edited_in_place(cx: &mut TestAppContext) {
     assert!(errors(cx).is_empty());
 }
 
+/// Types `name` in the window's name box and presses Enter.
+fn rename_to(cx: &mut VisualTestContext, view: &Entity<Properties>, name: &'static str) {
+    let input = view.update(cx, |v, _| v.name_input_for_test());
+    let focus = input.read_with(cx, gpui::Focusable::focus_handle);
+    cx.update(|window, cx| window.focus(&focus, cx));
+    input.update(cx, |i, cx| i.set_text(name, cx));
+    cx.simulate_keystrokes("enter");
+}
+
+/// What the window's open question asks (its title), if one is open.
+fn question(cx: &mut VisualTestContext) -> Option<String> {
+    read(cx)
+        .with_role("AlertDialog")
+        .next()
+        .map(|n| n.label().to_owned())
+}
+
+/// A new extension is asked about first, as in the list: No leaves the file and puts the old name
+/// back, Yes renames it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_new_extension_is_asked_about(cx: &mut TestAppContext) {
+    let fs = file_fs();
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = props(cx, &fs, &shell, &[(r"C:\p\a.txt", false)]);
+    ready(cx, &view);
+    let asked = Some(t!("confirm.ext_title").into_owned());
+
+    rename_to(cx, &view, "a.pdf");
+    wait_screen(cx, "the question, or the rename", |cx| {
+        question(cx).is_some() || !shell.ops().is_empty()
+    });
+    assert!(shell.ops().is_empty(), "renamed without asking");
+    assert_eq!(question(cx), asked);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(question(cx), None);
+    let input = view.update(cx, |v, _| v.name_input_for_test());
+    assert_eq!(input.read_with(cx, |i, _| i.text().to_owned()), "a.txt");
+    assert!(shell.ops().is_empty());
+
+    rename_to(cx, &view, "a.pdf");
+    cx.run_until_parked();
+    assert_eq!(question(cx), asked);
+    cx.simulate_keystrokes("enter");
+    wait_screen(cx, "the new name", |cx| title(cx) == "a.pdf - Properties");
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Rename {
+            path: PathBuf::from(r"C:\p\a.txt"),
+            new_name: "a.pdf".into()
+        }]
+    );
+    assert_eq!(question(cx), None);
+}
+
+/// A rename refused for lack of permission is offered as administrator, as in the list: a "no" at
+/// the system's prompt asks again, a yes renames it, and no error shows either way.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_refused_rename_is_offered_as_administrator(cx: &mut TestAppContext) {
+    let fs = file_fs();
+    let shell = Arc::new(FakeShell::default());
+    shell.elevation.store(true, Ordering::Relaxed);
+    let path = PathBuf::from(r"C:\p\a.txt");
+    shell
+        .fail_delete
+        .lock()
+        .push((path.clone(), FailReason::AccessDenied, Vec::new()));
+    let (view, cx) = props(cx, &fs, &shell, &[(r"C:\p\a.txt", false)]);
+    ready(cx, &view);
+
+    rename_to(cx, &view, "b2.txt");
+    wait_screen(cx, "the question, or the error", |cx| {
+        question(cx).is_some() || !errors(cx).is_empty()
+    });
+    let asked = Some(t!("elevate.title_rename", name = "a.txt").into_owned());
+    assert_eq!(question(cx), asked, "{:?}", errors(cx));
+
+    // A no at the prompt: the question stays, for another try.
+    shell.refuse_elevation.store(true, Ordering::Relaxed);
+    cx.simulate_keystrokes("enter");
+    wait_screen(cx, "the question again", |cx| {
+        cx.debug_bounds("confirm-admin-waiting").is_none()
+    });
+    assert_eq!(question(cx), asked);
+    assert!(shell.elevated.lock().is_empty());
+
+    shell.refuse_elevation.store(false, Ordering::Relaxed);
+    cx.simulate_keystrokes("enter");
+    wait_screen(cx, "the new name", |cx| title(cx) == "b2.txt - Properties");
+    let rename = FileOp::Rename {
+        path,
+        new_name: "b2.txt".into(),
+    };
+    let ran: Vec<FileOp> = shell.elevated.lock().iter().map(|o| o.op.clone()).collect();
+    assert_eq!(ran, [rename]);
+    assert_eq!(question(cx), None);
+    assert!(errors(cx).is_empty());
+}
+
 /// The same name is no change: nothing runs.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
@@ -568,6 +681,37 @@ fn windows_own_dialogs_are_one_button_away(cx: &mut TestAppContext) {
     );
 }
 
+/// A folder says whether it is shared on the network, and "Share..." opens Windows' window for
+/// it (#2141); files, several items and places without sharing have no such row.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folder_is_shared_through_windows(app: &mut TestAppContext) {
+    let fs = file_fs();
+    let shell = Arc::new(FakeShell::default());
+    let none_here = |app: &mut TestAppContext, items: &[(&str, bool)]| {
+        let (view, cx) = props(app, &fs, &shell, items);
+        ready(cx, &view);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("props-share").is_none(), "{items:?}");
+    };
+    none_here(app, &[(r"C:\p\sub", false)]);
+    *shell.network_shares.lock() = Some(Vec::new());
+    none_here(app, &[(r"C:\p\a.txt", false)]);
+    none_here(app, &[(r"C:\p\sub", false), (r"C:\p\a.txt", false)]);
+
+    let (view, cx) = props(app, &fs, &shell, &[(r"C:\p\sub", false)]);
+    ready(cx, &view);
+    assert_eq!(info(cx, "Network sharing").as_deref(), Some("Not shared"));
+    click(cx, "props-share");
+    wait_screen(cx, "shared", |cx| {
+        info(cx, "Network sharing").as_deref() == Some("Shared")
+    });
+    assert_eq!(
+        *shell.network_shares.lock(),
+        Some(vec![PathBuf::from(r"C:\p\sub")])
+    );
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_program_can_be_changed(cx: &mut TestAppContext) {
@@ -588,6 +732,22 @@ fn the_program_can_be_changed(cx: &mut TestAppContext) {
     assert!(shell.chose_app.lock().is_empty());
     assert!(shell.opened.lock().is_empty());
     assert!(shell.native_properties.lock().is_empty());
+}
+
+/// Where the system has no chooser for the default app (Linux), the program is shown and there is
+/// no "Change..." to fail with an error (#2325).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn no_change_button_where_the_default_app_cannot_be_set(cx: &mut TestAppContext) {
+    let fs = file_fs();
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .no_default_app_change
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (view, cx) = props(cx, &fs, &shell, &[(r"C:\p\a.txt", false)]);
+    ready(cx, &view);
+    assert_eq!(info(cx, "Opens with").as_deref(), Some("Notepad"));
+    assert!(cx.debug_bounds("props-change-app").is_none());
 }
 
 /// A shortcut shows where it points.

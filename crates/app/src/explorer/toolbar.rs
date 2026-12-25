@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The pane row's buttons from the keyboard (#322): F6 stops at the row (after the path bar,
 //! before the search box), Left and Right move between its buttons, Home and End go to the first
 //! and last, Space and Enter press the one it is on, and Escape goes back to the list.
@@ -272,6 +276,12 @@ impl Explorer {
         self.toolbar.focus.is_focused(window)
     }
 
+    /// The pane row's place for the keyboard, for what took it from there to give it back, on the
+    /// button it was on.
+    pub(crate) const fn toolbar_focus(&self) -> &FocusHandle {
+        &self.toolbar.focus
+    }
+
     /// F6: the keyboard goes to the pane row, on its first button.
     pub(crate) fn focus_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toolbar.at = None;
@@ -324,7 +334,7 @@ impl Explorer {
         }
         match event.keystroke.key.as_str() {
             "escape" => {
-                if !self.close_view_options(cx) && !self.close_sort_options(cx) {
+                if !self.close_view_options(cx) && !self.escape_sort_options(cx) {
                     window.focus(&self.list_focus, cx);
                 }
             }
@@ -368,11 +378,12 @@ impl Explorer {
 /// and Enter pick it, Left and Right move the icon size slider, and Escape closes the flyout and
 /// goes back to its button. Like the row, the flyout is one stop: the focus is on the flyout, its
 /// choices are read as focused in turn (`aria_active_descendant`). Opened with the mouse, it
-/// leaves the focus where it was, as before.
+/// leaves the focus where it was, as before. The Sort flyout's choices side by side and its
+/// submenu take Left and Right as `explorer/sortopts.rs` says.
 pub(super) struct FlyoutKeys {
     focus: FocusHandle,
     /// The choice the keyboard is on, in [`Explorer::flyout_choices`].
-    at: usize,
+    pub(super) at: usize,
     /// Where the focus was when the flyout took it; `None`: the row.
     back: Option<FocusHandle>,
 }
@@ -395,6 +406,18 @@ pub(super) enum Choice {
     SortBy(arke_core::SortColumn),
     /// Sort: ascending (`true`) or descending.
     SortOrder(bool),
+    /// Sort: where folders go (#309).
+    FolderOrder(crate::settings::FolderOrder),
+    /// Sort: not grouped.
+    GroupOff,
+    /// Sort: grouped by a column, or by the sort's (`None`, #402).
+    GroupBy(Option<arke_core::SortColumn>),
+    /// Sort: folders as a group of their own (#995).
+    FoldersOwnGroup,
+    /// Sort: the segment that opens the other columns to group by.
+    GroupOther,
+    /// Sort: the folder's view applies to its subfolders too (#2078, #2116).
+    ForSubfolders,
     /// View options: a layout.
     Layout(ViewMode),
     /// View options: the icon size slider.
@@ -405,10 +428,11 @@ pub(super) enum Choice {
     Switch(ViewSwitch),
 }
 
-/// The view options flyout's switches (the same settings as in Settings).
+/// The view options flyout's switches: the same settings as in Settings, but grouping, which is
+/// the folder's own (#478).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ViewSwitch {
-    /// Group rows (not in Columns).
+    /// Group items, for the folder shown (not in Columns).
     GroupRows,
     /// The Details tree (Details only).
     DetailsTree,
@@ -419,18 +443,18 @@ pub(super) enum ViewSwitch {
 }
 
 impl ViewSwitch {
-    /// Whether it is on. Grouping is chosen per folder (see [`Explorer::display`]), not a
-    /// setting: [`ViewSwitch::GroupRows`] is handled by `toggle_folder_grouping` instead.
-    pub(super) const fn on(self, s: &Settings) -> bool {
+    /// Whether it is on: its setting, or for grouping whether the folder shown is `grouped`.
+    pub(super) const fn on(self, s: &Settings, grouped: bool) -> bool {
         match self {
-            Self::GroupRows => false,
+            Self::GroupRows => grouped,
             Self::DetailsTree => s.details_tree,
             Self::ShowHidden => s.show_hidden,
             Self::ShowExtensions => s.show_extensions,
         }
     }
 
-    /// Turns it the other way. Grouping is chosen per folder and ignored here.
+    /// Turns its setting the other way. Grouping has none: the folder shown changes instead
+    /// ([`Explorer::flip_view_switch`]).
     pub(super) const fn flip(self, s: &mut Settings) {
         match self {
             Self::GroupRows => {}
@@ -441,14 +465,25 @@ impl ViewSwitch {
     }
 }
 
+impl Explorer {
+    /// A view options switch was flipped: its setting, for every tab, or the grouping of the
+    /// folder shown (#478).
+    pub(super) fn flip_view_switch(&mut self, switch: ViewSwitch, cx: &mut Context<Self>) {
+        match switch {
+            ViewSwitch::GroupRows => self.toggle_grouping(cx),
+            _ => change(cx, |s| switch.flip(s)),
+        }
+    }
+}
+
 /// Whether a choice is the one the keyboard is on, and whether it shows the ring (by key).
 pub(super) type Mark = (bool, bool);
 
 impl Explorer {
     /// The open flyout's choices, in order; none while neither is open.
-    pub(super) fn flyout_choices(&self) -> Vec<Choice> {
+    pub(super) fn flyout_choices(&self, cx: &App) -> Vec<Choice> {
         if self.sort_options.is_open() {
-            super::sortopts::sort_choices()
+            self.sort_flyout_choices(cx)
         } else if self.view_options.is_open() {
             self.view_choices()
         } else {
@@ -540,24 +575,34 @@ impl Explorer {
             return;
         }
         let key = event.keystroke.key.as_str();
+        let sort = self.sort_options.is_open();
+        // A submenu first: Esc goes back one level at a time.
+        if key == "escape" && !m.shift && self.close_sort_submenu(cx) {
+            cx.stop_propagation();
+            return;
+        }
         if key == "escape" && !m.shift {
-            let button = if self.sort_options.is_open() {
-                "sort-options"
-            } else {
-                "view-options"
-            };
+            let button = if sort { "sort-options" } else { "view-options" };
             self.close_view_options(cx);
             self.close_sort_options(cx);
             self.flyout_return(button, window, cx);
             cx.stop_propagation();
             return;
         }
-        let choices = self.flyout_choices();
+        let choices = self.flyout_choices(cx);
         let Some(last) = choices.len().checked_sub(1) else {
             return;
         };
         let at = self.flyout.at.min(last);
+        if sort && !m.shift && matches!(key, "left" | "right") {
+            self.sort_flyout_sideways(&choices, at, key == "right", cx);
+            cx.stop_propagation();
+            return;
+        }
         let to = match (key, m.shift) {
+            ("up" | "down", false) if sort => {
+                self.sort_flyout_step(&choices, at, key == "down", cx)
+            }
             ("left" | "right", false) if choices[at] == Choice::IconSize => {
                 let size = if key == "right" {
                     self.icons.size.larger()
@@ -583,6 +628,9 @@ impl Explorer {
             _ => return,
         };
         self.flyout.at = to;
+        if sort {
+            self.sort_flyout_moved(&choices, cx);
+        }
         cx.stop_propagation();
         cx.notify();
     }
@@ -598,13 +646,32 @@ impl Explorer {
         if !matches!(event, ClickEvent::Keyboard(_)) {
             return;
         }
-        let choices = self.flyout_choices();
-        let Some(&choice) = choices.get(self.flyout.at) else {
-            return;
-        };
+        let choices = self.flyout_choices(cx);
+        if let Some(&choice) = choices.get(self.flyout.at) {
+            self.pick_choice(choice, window, cx);
+        }
+    }
+
+    /// Picks `choice` in a flyout, as a click or a key on it does. What opens a submenu opens it
+    /// with the keyboard in it; a click there opens it for the pointer instead
+    /// (`explorer/sortopts.rs`).
+    pub(super) fn pick_choice(
+        &mut self,
+        choice: Choice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match choice {
             Choice::SortBy(column) => self.pick_sort_column(column, cx),
             Choice::SortOrder(ascending) => self.pick_sort_direction(ascending, cx),
+            Choice::FolderOrder(order) => self.pick_folder_order(order, cx),
+            Choice::GroupOff => self.pick_group_off(cx),
+            Choice::GroupBy(by) => self.pick_group_by(by, cx),
+            // Greyed out: the keyboard can be on it, but nothing happens.
+            Choice::FoldersOwnGroup if !self.sort_choice_usable(choice) => {}
+            Choice::FoldersOwnGroup => self.toggle_folders_own_group(cx),
+            Choice::GroupOther => self.open_sort_submenu(true, cx),
+            Choice::ForSubfolders => self.toggle_for_subfolders(cx),
             Choice::Layout(ViewMode::Details) => {
                 self.view_details(&super::ViewDetails, window, cx);
             }
@@ -615,13 +682,11 @@ impl Explorer {
             Choice::Layout(ViewMode::Photos) => {
                 self.view_photos(&super::ViewPhotos, window, cx);
             }
+            Choice::Layout(ViewMode::List) => self.view_list(&super::ViewList, window, cx),
             // The arrows move it.
             Choice::IconSize => {}
             Choice::Density(density) => change(cx, |s| s.density = density),
-            // Grouping belongs to the folder shown (off by default, in the view options flyout);
-            // the other switches are settings every tab follows.
-            Choice::Switch(ViewSwitch::GroupRows) => self.toggle_folder_grouping(cx),
-            Choice::Switch(switch) => change(cx, |s| switch.flip(s)),
+            Choice::Switch(switch) => self.flip_view_switch(switch, cx),
         }
     }
 }

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Systems Arke isn't ported to yet: stand-ins with the names and signatures the facades give on
 //! Windows, so the app builds there and the shared code stays honest. Nothing here works; a port
 //! replaces this module with one of its own beside `windows.rs`.
@@ -47,6 +51,22 @@ impl VirtualDrop {
 
     /// Writes the files into `stage`.
     pub(crate) fn extract(self, _stage: &Path, _progress: &OpProgress) -> Extraction {
+        match self {}
+    }
+
+    /// What tells the files' program how the drop or paste went.
+    pub(crate) fn feedback(&mut self) -> Option<Feedback> {
+        match *self {}
+    }
+}
+
+/// What tells the program a drop's or paste's virtual files came from how it went: never made
+/// here, as no such files are read.
+pub(crate) enum Feedback {}
+
+impl Feedback {
+    /// Tells the program its files were copied.
+    pub(crate) fn copied(self) {
         match self {}
     }
 }
@@ -123,10 +143,29 @@ pub(crate) mod takeover {
         }
     }
 
+    /// What follows whether the "open the file manager" key skips the registration: nothing to
+    /// follow here.
+    pub(crate) enum DirectLaunchWatch {}
+
+    impl DirectLaunchWatch {
+        /// Never starts: no key skips a registration here.
+        pub(crate) fn start(_tx: flume::Sender<()>) -> Option<Self> {
+            None
+        }
+    }
+
     /// Whether the "open the file manager" key skips the registration: no such key here.
     pub(crate) fn key_skips_handler() -> bool {
         false
     }
+
+    /// What [`key_skips_handler`] read: nothing here.
+    pub(crate) fn key_skips_handler_details() -> String {
+        "no such key here".to_owned()
+    }
+
+    /// Whether the "open the file manager" key is to open Arke: nothing follows it here.
+    pub(crate) fn set_key_wanted(_wanted: bool) {}
 
     /// Passes the system's calls on to the resident Arke: none come here, so it returns at once.
     #[cfg(not(target_os = "linux"))] // Ported: `linux/takeover.rs`.
@@ -241,6 +280,9 @@ pub(crate) mod tray {
 
     /// Takes the icon away: there is none.
     pub(crate) fn remove() {}
+
+    /// Shows a notification: none here.
+    pub(crate) fn notify(_title: &str, _text: &str) {}
 }
 
 /// HTTPS GETs: Arke has no HTTP stack of its own, and the system's isn't wired up here, so every

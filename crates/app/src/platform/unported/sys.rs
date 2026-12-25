@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! [`crate::platform::sys`] where Arke isn't ported, grouped as there. What each answers follows
 //! the rule of the module above: nothing found, nothing done, unsupported, or a neutral default.
 
@@ -173,6 +177,19 @@ pub(crate) fn mouse_hover_time() -> Duration {
     Duration::from_millis(400)
 }
 
+/// How many `ScrollDelta::Lines` one wheel notch is worth: here a notch is one line.
+pub(crate) const fn wheel_lines_per_notch() -> f32 {
+    1.
+}
+
+/// Whether the pointer moves to a dialog's default button: not here.
+pub(crate) fn snap_to_default_button() -> bool {
+    false
+}
+
+/// Puts the pointer at a point on the screen: not here.
+pub(crate) fn move_cursor_to(_x: i32, _y: i32) {}
+
 /// Whether the mouse event being handled came from a finger or a pen: not told here.
 pub(crate) fn pointer_is_touch_or_pen() -> bool {
     false
@@ -216,6 +233,24 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
 /// Brings `window` to the foreground: left to the system here.
 pub(crate) fn bring_to_front(_window: WindowRef, _also: Option<u32>) {}
 
+/// Whether each of `windows` is on the virtual desktop in use: none are told apart here, so all
+/// are.
+pub(crate) fn on_current_desktop(windows: &[WindowRef]) -> Vec<bool> {
+    vec![true; windows.len()]
+}
+
+/// Whether the window in front is one of Arke's: GPUI's active window says it here.
+pub(crate) const fn owns_foreground() -> bool {
+    true
+}
+
+/// Shows file operations' progress on `window`'s taskbar button: there is no such bar here.
+pub(crate) fn set_taskbar_progress(
+    _window: WindowRef,
+    _progress: crate::platform::types::TaskbarProgress,
+) {
+}
+
 /// Moves `window` to `bounds` on a monitor: left where it is here.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
 pub(crate) fn move_window(
@@ -225,6 +260,9 @@ pub(crate) fn move_window(
     _bounds: gpui::Bounds<gpui::Pixels>,
 ) {
 }
+
+/// Stacks Arke's windows front to back: left to the system here.
+pub(crate) fn stack_windows(_front_to_back: &[WindowRef]) {}
 
 /// Restores `window` from maximized or minimized: left as it is here.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs` (X11).
@@ -241,6 +279,30 @@ pub(crate) fn label_app_window(_window: WindowRef) {}
 
 /// Takes Arke's taskbar identity for this process: none here.
 pub(crate) fn take_taskbar_identity() {}
+
+/// Whether Shift is held now: never known here.
+pub(crate) const fn shift_down() -> bool {
+    false
+}
+
+/// What the UI thread is busy with: GPUI's message loop keeps no mark here, so never known (and
+/// the stall log doesn't start).
+pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
+    None
+}
+
+/// Runs `f` once the graphics devices made ahead exist: none are made ahead here, so at once.
+/// Returns whether `f` is still to run (never here).
+pub(crate) fn when_devices_ready(f: impl FnOnce() + Send + 'static) -> bool {
+    f();
+    false
+}
+
+/// Remembers the UI thread for the stall log: there is none here.
+pub(crate) fn note_ui_thread() {}
+
+/// Waits for the UI thread to become busy: never called here, as the stall log doesn't start.
+pub(crate) fn wait_ui_busy(_timeout: Option<std::time::Duration>) {}
 
 // ─── Process and system
 
@@ -275,6 +337,11 @@ pub(crate) fn run_elevated(_exe: &Path, _args: &str) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Whether running something as administrator failed because the answer was no.
+pub(crate) fn elevation_declined(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+}
+
 /// The Windows version: none here.
 pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
     None
@@ -297,6 +364,19 @@ pub(crate) fn shutting_down() -> bool {
 /// Whether the drive at `root` is a spinning disk: not known here, so not.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn drive_seeks(_root: &Path) -> bool {
+    false
+}
+
+/// Whether the drive at `root` is a spinning disk: not known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn drive_seek_penalty(_root: &Path) -> Option<bool> {
+    None
+}
+
+/// Whether watching a whole tree for changes costs nothing until something changes: not known
+/// here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) const fn tree_watch_is_free() -> bool {
     false
 }
 
@@ -340,6 +420,38 @@ pub(crate) fn free_space(_dir: &Path) -> Option<u64> {
     None
 }
 
+/// The drive letters, for a problem report: none here.
+pub(crate) fn report_drives() -> Vec<crate::platform::types::DriveReport> {
+    Vec::new()
+}
+
+/// The full Windows version, for a problem report: none here (Linux says its distribution).
+pub(crate) fn report_edition() -> Option<crate::platform::types::WindowsEdition> {
+    None
+}
+
+/// The libraries from other companies in Arke's process, for a problem report: not told here.
+pub(crate) fn report_modules() -> Vec<crate::platform::types::LoadedModule> {
+    Vec::new()
+}
+
+/// The monitors, for a problem report: not told here (the window's own size and scale are).
+pub(crate) fn report_display(
+    _window: Option<crate::platform::types::WindowRef>,
+) -> crate::platform::types::DisplayReport {
+    crate::platform::types::DisplayReport::default()
+}
+
+/// What a drive letter is: there are no drive letters here.
+pub(crate) fn drive_type(_letter: char) -> u32 {
+    0
+}
+
+/// The security software, for a problem report: there is no security center to ask here.
+pub(crate) fn report_security() -> crate::platform::types::SecurityReport {
+    crate::platform::types::SecurityReport::default()
+}
+
 /// Network paths: no mapped drives to resolve, and whether a server answers isn't known.
 pub(crate) struct SystemNetProbe;
 
@@ -380,6 +492,15 @@ pub(crate) fn drop_for_shell(
     None
 }
 
+/// Copies a program's placeholder folders through the shell's copy engine: no program drags them
+/// here, so the drop goes on as any other.
+pub(crate) fn copy_placeholders(
+    _paths: &[PathBuf],
+    _dest: &Path,
+) -> Option<Result<(), ShellError>> {
+    None
+}
+
 /// The virtual files of the drop being handled: there are none to read here.
 pub(crate) fn take_virtual_drop() -> Option<Result<VirtualDrop, ShellError>> {
     None
@@ -394,9 +515,40 @@ pub(crate) fn clipboard_thread() -> ThreadSetup {
     ThreadSetup
 }
 
+/// Lets Cancel interrupt the calls into the program that copied the clipboard's files: none are
+/// made here.
+pub(crate) fn cancel_source_calls(
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> ThreadSetup {
+    ThreadSetup
+}
+
 /// Asks the program that put files on the clipboard for them: not asked here.
 pub(crate) fn ask_for_clipboard_files() -> Option<ThreadSetup> {
     None
+}
+
+/// Pastes the clipboard's data object through the copy engine (#678): no such engine here, so
+/// files the clipboard lists that aren't there can't be pasted.
+pub(crate) fn paste_clipboard_object(
+    _dest: &std::path::Path,
+    _owner: Option<WindowRef>,
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> (
+    Result<crate::shell::OpOutcome, crate::shell::ShellError>,
+    Option<crate::shell::Undo>,
+) {
+    (Err(crate::shell::ShellError::ClipboardEmpty), None)
+}
+
+/// Has a virtual machine's tools bring over the files the clipboard lists (#678): there is no
+/// shell here to make them do it.
+pub(crate) fn bring_over_files(
+    _listed: &[std::path::PathBuf],
+    _dest: &std::path::Path,
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> Result<crate::shell::BroughtOver, crate::shell::ShellError> {
+    Err(crate::shell::ShellError::ClipboardEmpty)
 }
 
 /// Sets this thread up for a drop's data: nothing to set up here.
@@ -447,6 +599,30 @@ pub(crate) fn cloud_files_available() -> bool {
 
 /// What the system needs before Arke's process ends: nothing here.
 pub(crate) fn before_quit() {}
+
+/// What the system needs once Arke's last window closes and it waits in the background: nothing
+/// here.
+pub(crate) fn before_background() {}
+
+/// Letting the GPU devices go with no window needed: the renderer here keeps them.
+pub(crate) fn release_gpu() {}
+
+/// Telling the app as the user goes away or comes back: not told apart here.
+pub(crate) fn on_user_presence(_callback: impl Fn(Option<&'static str>) + Send + Sync + 'static) {}
+
+/// Making the GPU devices again ahead of a window: nothing was let go here.
+pub(crate) fn prepare_gpu() {}
+
+/// Whether a window is minimized: not told apart here, so none is taken for one.
+pub(crate) const fn is_minimized(_window: WindowRef) -> bool {
+    false
+}
+
+/// A minimized window giving back its swap chain when memory is short: the renderer here keeps
+/// it.
+pub(crate) const fn release_minimized_surface(_window: WindowRef) -> bool {
+    false
+}
 
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}
@@ -520,9 +696,54 @@ pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
     None
 }
 
+/// The handles, GDI and USER objects and threads this process holds: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn resource_counts() -> crate::platform::types::ResourceCounts {
+    crate::platform::types::ResourceCounts::default()
+}
+
+/// A crash about to end the process, as the Windows layer reports it (Linux's makes one from what
+/// its signal handler reads, without the stack).
+pub(crate) struct Crash<'a> {
+    pub(crate) code: u32,
+    pub(crate) address: usize,
+    pub(crate) module: String,
+    pub(crate) access: Option<(&'static str, usize)>,
+    _context: std::marker::PhantomData<&'a ()>,
+}
+
+impl Crash<'_> {
+    /// A crash with no more known of it than its code, address and module.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only Linux reports crashes without Windows")
+    )]
+    pub(crate) const fn new(code: u32, address: usize, module: String) -> Self {
+        Self {
+            code,
+            address,
+            module,
+            access: None,
+            _context: std::marker::PhantomData,
+        }
+    }
+
+    /// The callers on the stack: none known here.
+    #[cfg_attr(
+        target_os = "linux",
+        expect(
+            clippy::unused_self,
+            reason = "called as Windows' crash, which walks its context"
+        )
+    )]
+    pub(crate) const fn stack(&self, _max: usize) -> Vec<String> {
+        Vec::new()
+    }
+}
+
 /// Calls `handler` when a crash is about to end the process: not hooked here.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
-pub(crate) fn on_crash(_handler: fn(u32, usize, &str)) {}
+pub(crate) fn on_crash(_handler: fn(&Crash<'_>)) {}
 
 /// Whether the process `pid` still runs: not told here, so it counts as running and nothing of
 /// it is cleaned up.
@@ -539,6 +760,12 @@ pub(crate) fn set_background_priority(_background: bool) {}
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
     Err::<(), _>(PlatformError::Unsupported)
+}
+
+/// The program that replaced the running one on disk while it ran: not told here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) const fn replaced_program() -> Option<PathBuf> {
+    None
 }
 
 /// Waits for the process `pid` to end: not told here, so it returns at once.
@@ -661,6 +888,12 @@ pub(crate) fn registered_default_icon(_ext: &str) -> Option<String> {
 /// Whether the system has a thumbnail provider for files of type `ext`: none known here.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/icons.rs`.
 pub(crate) fn has_thumbnail_handler(_ext: &str) -> bool {
+    false
+}
+
+/// Whether files dropped on a file of type `ext` run it with them: File Explorer's way with
+/// scripts, which no other system has.
+pub(crate) const fn runs_with_dropped_files(_ext: &str) -> bool {
     false
 }
 

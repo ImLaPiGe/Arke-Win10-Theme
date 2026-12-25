@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Symlinks and junctions: where they point.
 //!
 //! Reading a link's target is file system I/O (it opens the reparse point), so call these from a
@@ -35,7 +39,7 @@ const fn is_prefix(c: Component<'_>) -> bool {
 
 /// `\\?\C:\x` becomes `C:\x`, `\\?\UNC\server\share` becomes `\\server\share` (and the NT form
 /// `\??\` that junctions store the same way). Other paths are returned unchanged.
-fn strip_verbatim(path: &Path) -> PathBuf {
+pub fn strip_verbatim(path: &Path) -> PathBuf {
     if let Some(stripped) = strip_lead(path) {
         return stripped;
     }
@@ -180,7 +184,7 @@ mod tests {
         };
         assert!(same(&link_target(&link).unwrap(), &target));
         let meta = std::fs::symlink_metadata(&link).unwrap();
-        let entry = crate::Entry::from_metadata("link", &meta);
+        let entry = crate::Entry::from_metadata("link", &meta, || link.clone());
         assert_eq!(entry.kind, crate::EntryKind::Link { is_dir: true });
         // Not a link: an error, not a guess.
         assert!(link_target(&target).is_err());
@@ -203,7 +207,7 @@ mod tests {
         };
         assert!(same(&link_target(&link).unwrap(), &target));
         let meta = std::fs::symlink_metadata(&link).unwrap();
-        let entry = crate::Entry::from_metadata("link.txt", &meta);
+        let entry = crate::Entry::from_metadata("link.txt", &meta, || link.clone());
         assert_eq!(entry.kind, crate::EntryKind::Link { is_dir: false });
     }
 }

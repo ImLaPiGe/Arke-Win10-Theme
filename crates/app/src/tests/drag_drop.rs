@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: dragging and dropping, inside Arke and out to Windows.
 
 use super::*;
@@ -1165,6 +1169,73 @@ fn a_drop_into_a_folder_a_tab_shows_takes_the_dragged_file(cx: &mut TestAppConte
     );
 }
 
+/// #1474: a file dragged from one Arke folder to another on another drive copies, and with Shift
+/// held it moves, as in File Explorer. Shift pressed while the pointer rests says so on the drag
+/// card at once, not only after the next move; let go of, the drop goes by the keys held then.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn shift_moves_a_file_dragged_to_another_drive(cx: &mut TestAppContext) {
+    use crate::explorer::drop_policy::Label;
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"D:\src", vec![file("far.txt", 1)]);
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"D:\src");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"D:\src"));
+    first.update(cx, |_, cx| {
+        cx.emit(ExplorerEvent::OpenInNewTab {
+            path: PathBuf::from(r"C:\a"),
+            activate: false,
+        });
+    });
+    cx.run_until_parked();
+    pick_up_first_row(&first, cx);
+    drag_over_tab(cx, 1);
+    cx.executor().advance_clock(crate::spring::SPRING_DELAY);
+    cx.run_until_parked();
+    let second = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &second, "the second tab", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    let (bounds, row) = second.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    let blank = point(bounds.left() + px(60.), bounds.top() + row * 4.5);
+    assert!(bounds.contains(&blank), "the list has room below its rows");
+    cx.simulate_mouse_move(blank, Some(MouseButton::Left), Modifiers::none());
+    cx.run_until_parked();
+    let line = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            crate::explorer::hovered_at(window.mouse_position(), cx).and_then(|p| p.decision.label)
+        })
+    };
+    assert_eq!(line(cx), Some(Label::Copy), "to another drive: a copy");
+
+    // Shift goes down with the pointer still.
+    cx.simulate_modifiers_change(Modifiers::shift());
+    cx.run_until_parked();
+    assert_eq!(
+        line(cx),
+        Some(Label::Move),
+        "the card follows the keys at once"
+    );
+    cx.simulate_modifiers_change(Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(line(cx), Some(Label::Copy), "and back without them");
+
+    cx.simulate_modifiers_change(Modifiers::shift());
+    cx.simulate_mouse_up(blank, MouseButton::Left, Modifiers::shift());
+    cx.run_until_parked();
+    wait_shell_in(cx, "the move", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Move {
+            sources: vec![PathBuf::from(r"D:\src\far.txt")],
+            dest: PathBuf::from(r"C:\a"),
+        }]
+    );
+}
+
 /// Drops `paths` from another program on the list's blank area with `modifiers` held, as
 /// Windows hands them over: the drag's keys first, then the drag. Returns what the cursor showed
 /// over the list. Windows only: the cursor's answer is read from the OLE drop target's record.
@@ -1258,6 +1329,63 @@ fn keys_held_while_dragging_from_another_program_decide_the_drop(cx: &mut TestAp
     );
 }
 
+/// #1656: a program may go on extracting a big file to the temp folder after the drop returned.
+/// Moved to another disk at once, the file ended at what was written by then. The move waits
+/// until the file is whole; the program deleting its own copy right after (#168) changes nothing.
+#[cfg(windows)]
+#[gpui::test]
+fn a_dropped_file_still_being_written_arrives_whole(cx: &mut TestAppContext) {
+    use std::io::Write as _;
+    const CHUNK: usize = 1000;
+    const CHUNKS: usize = 40;
+    let extracted = tempfile::tempdir().unwrap();
+    let other_disk = tempfile::tempdir().unwrap();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    {
+        // Another disk: the file is copied there, then deleted here, as the copy engine does it.
+        let there = other_disk.path().to_path_buf();
+        *shell.on_op.lock() = Some(Box::new(move |op| {
+            if let FileOp::Move { sources, .. } | FileOp::Copy { sources, .. } = op {
+                for source in sources {
+                    std::fs::copy(source, there.join(source.file_name().unwrap())).unwrap();
+                    std::fs::remove_file(source).unwrap();
+                }
+            }
+        }));
+    }
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    let big = extracted.path().join("big.iso");
+    let mut writing = std::fs::File::create(&big).unwrap();
+    writing.write_all(&[7; CHUNK]).unwrap();
+    let path = big.clone();
+    let program = std::thread::spawn(move || {
+        for _ in 1..CHUNKS {
+            std::thread::sleep(Duration::from_millis(25));
+            writing.write_all(&[7; CHUNK]).unwrap();
+        }
+        drop(writing);
+        std::fs::remove_file(path).unwrap();
+    });
+    let dropped = big.to_str().unwrap();
+    let _ = drop_from_another_program(cx, &view, &[dropped], gpui::Modifiers::default());
+    wait_until(cx, &view, "the drop is done", |v| {
+        v.running.count() == 0 && !shell.ops().is_empty()
+    });
+    program.join().unwrap();
+    let arrived = std::fs::read(other_disk.path().join("big.iso")).unwrap();
+    assert_eq!(
+        arrived.len(),
+        CHUNK * CHUNKS,
+        "all of the file, not what it held at the drop"
+    );
+    view.update(cx, |v, _| assert_eq!(v.error, None));
+}
+
 /// Alt pressed (and never released) in the window before a drag from another program (#639,
 /// #609): the window's own modifiers stay at Alt, since the program the files come from has the
 /// keyboard while it drags. The drop follows the keys Windows reports with the drag, so with no
@@ -1342,6 +1470,71 @@ fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppCont
     assert!(shell.ops().is_empty(), "nothing was done yet");
 }
 
+/// #699, #1373, #1615: a program that downloads from a server drags an empty folder of its own and
+/// learns where it was let go from the shell's copy of it (a copy hook asked by the copy engine),
+/// or from that folder turning up there. So the folder goes through the shell's copy, from where
+/// the program put it, into the folder it was let go on, before the drop returns (with the right
+/// button too: the program doesn't wait for a menu). Arke's own transfer ran after the drop and
+/// told the program nothing. Drops that aren't that go on as before: from a program that lets
+/// shortcuts be made to its items (File Explorer, the desktop), or of a folder that holds
+/// something.
+#[cfg(windows)]
+#[gpui::test]
+fn a_programs_placeholder_folder_goes_through_the_shells_copy(cx: &mut TestAppContext) {
+    use crate::platform::sys;
+    use gpui::Modifiers;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+    let temp = tempfile::tempdir().unwrap();
+    let placeholder = temp.path().join("placeholder-1");
+    std::fs::create_dir(&placeholder).unwrap();
+    let dropped = placeholder.to_str().unwrap();
+    let into_a = || (vec![placeholder.clone()], PathBuf::from(r"C:\a"));
+    let copy_only = Some([true, false, false]);
+    sys::record_placeholder_copies();
+
+    sys::set_drop_allowed(copy_only);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    assert_eq!(
+        sys::take_placeholder_copies(),
+        [into_a()],
+        "through the shell's copy, before the drop returned"
+    );
+    assert!(shell.ops().is_empty(), "not through Arke's own transfer");
+
+    sys::set_right_button_drop(true);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    sys::set_right_button_drop(false);
+    assert_eq!(sys::take_placeholder_copies(), [into_a()], "right button");
+    assert_eq!(menu_labels(&view, cx), None, "no menu to wait for");
+    assert!(shell.ops().is_empty(), "not through Arke's own transfer");
+
+    // File Explorer lets shortcuts be made to what it drags: its drops are as before.
+    sys::set_drop_allowed(None);
+    let _ = drop_from_another_program(cx, &view, &[dropped], Modifiers::default());
+    wait_shell_in(cx, "Arke's own transfer", || !shell.ops().is_empty());
+    assert!(
+        sys::take_placeholder_copies().is_empty(),
+        "from File Explorer"
+    );
+
+    let full = temp.path().join("full");
+    std::fs::create_dir(&full).unwrap();
+    std::fs::write(full.join("a.txt"), b"a").unwrap();
+    sys::set_drop_allowed(copy_only);
+    let _ = drop_from_another_program(cx, &view, &[full.to_str().unwrap()], Modifiers::default());
+    sys::set_drop_allowed(None);
+    wait_shell_in(cx, "Arke's own transfer", || shell.ops().len() > 1);
+    assert!(
+        sys::take_placeholder_copies().is_empty(),
+        "a folder that holds something"
+    );
+}
+
 /// With "always copy" as the drag default (the Total / Double Commander preset), a plain drag on
 /// one drive copies, and the cursor says so; Shift still moves.
 #[cfg(windows)]
@@ -1395,15 +1588,36 @@ fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
+    a_file_is_dropped_on("tool.exe", cx);
+}
+
+/// A script the system runs with the files dropped on it (#1268, #2057), found out in the
+/// background once the drag is under way.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn files_dropped_on_a_script_run_it(cx: &mut TestAppContext) {
+    let (tx, rx) = flume::unbounded::<()>();
+    let facts = &crate::type_facts::TAKES_FILES;
+    facts.start(|ext| ext == "py", move || tx.send(()).unwrap());
+    assert!(!facts.of("py") && !facts.of("ps1"), "not known yet");
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    a_file_is_dropped_on("resize.py", cx);
+    assert!(!facts.of("ps1"));
+}
+
+fn a_file_is_dropped_on(program_name: &str, cx: &mut TestAppContext) {
     use crate::explorer::drop_policy::Label;
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\d", vec![file("tool.exe", 1), file("x.txt", 1)]);
+    fs.insert_dir(r"C:\d", vec![file(program_name, 1), file("x.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
     wait_until(cx, &view, "load", loaded(r"C:\d"));
     cx.run_until_parked();
-    let program = cx.debug_bounds("row-0").expect("tool.exe's row").center();
+    let program = cx
+        .debug_bounds("row-0")
+        .expect("the program's row")
+        .center();
     // On its name: the row's blank space would draw a marquee (#917).
     let x = cx
         .debug_bounds("name:x.txt")
@@ -1430,7 +1644,7 @@ fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
     assert_eq!(
         *shell.programs_run.lock(),
         [(
-            PathBuf::from(r"C:\d\tool.exe"),
+            Path::new(r"C:\d").join(program_name),
             vec![PathBuf::from(r"C:\d\x.txt")]
         )]
     );
