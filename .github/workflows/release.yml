@@ -8,7 +8,9 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # The Win10 theme fork tags its own builds (`v*-win10.*`) and publishes them with
+    # win10-release.yml; upstream's release jobs only handle upstream-style tags.
+    tags: ["v*", "!v*-win10.*"]
 
 permissions:
   contents: read
