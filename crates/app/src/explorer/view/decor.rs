@@ -43,8 +43,8 @@ use super::super::program_marks::ProgramMark;
 use super::super::tagging::ItemTags;
 use super::super::version_marks::Statuses;
 use super::cells::{
-    entry_icon, file_icon, folder_with_pictures, kind_icon, known_folder_icon, known_glyph,
-    lists_shares, own_visual, with_app_badge,
+    entry_icon, file_icon, folder_with_pictures, folder_with_system_picture, kind_icon,
+    known_folder_icon, known_glyph, lists_shares, own_visual, with_app_badge,
 };
 use super::name_text::NameText;
 use crate::assets::Icon;
@@ -119,8 +119,12 @@ fn is_nested(entry: &Entry) -> bool {
 enum ItemIcon {
     /// A server's share.
     Share,
-    /// A folder with the first pictures it holds (#324).
+    /// A folder with the first pictures it holds (#324), drawn in Arke's folder layers.
     Pictures(Arc<RenderImage>),
+    /// A folder's preview made on Windows' own folder icon (this fork): the icon with its
+    /// first pictures or file type icons tucked into it as Explorer draws them, shown when the
+    /// system's icons are on.
+    SystemFolder(Arc<RenderImage>),
     /// One of the user's own folders (Desktop, Downloads...), with Arke's icon for it (#915).
     Known(KnownFolder),
     /// A thumbnail, the icon Windows has for its type, or the one the user gave the folder.
@@ -326,7 +330,11 @@ impl Explorer {
             // A plain folder only gets an image for its pictures: a custom icon makes it another
             // kind of folder, and a known folder shows its own icon.
             (Some(pictures), None) if MediaKey::shows_pictures(entry) => {
-                ItemIcon::Pictures(pictures.image)
+                if cfg!(windows) && crate::system_look::is_on() {
+                    ItemIcon::SystemFolder(pictures.image)
+                } else {
+                    ItemIcon::Pictures(pictures.image)
+                }
             }
             (Some(own), _) if own.own_icon => ItemIcon::OwnIcon(own.image),
             (Some(own), _) => ItemIcon::Own(own.image),
@@ -539,6 +547,9 @@ impl Decoration {
         let visual = match &self.icon {
             ItemIcon::Share => crate::assets::tinted(Icon::NetDrive, icon, theme::text_muted()),
             ItemIcon::Pictures(pictures) => folder_with_pictures(Arc::clone(pictures), icon),
+            ItemIcon::SystemFolder(picture) => {
+                folder_with_system_picture(Arc::clone(picture), icon)
+            }
             ItemIcon::Known(kind) => known_visual(entry, *kind, icon),
             ItemIcon::Own(own) => own_visual(Arc::clone(own), image, icon, scale),
             ItemIcon::OwnIcon(own) => file_icon(Arc::clone(own), image),
@@ -564,6 +575,7 @@ impl Decoration {
         match &self.icon {
             ItemIcon::Share => self.drew("icon: share"),
             ItemIcon::Pictures(_) => self.drew("icon: pictures"),
+            ItemIcon::SystemFolder(_) => self.drew("icon: folder preview"),
             ItemIcon::Known(kind) => self.drew(format!("icon: {kind:?}")),
             ItemIcon::Own(_) | ItemIcon::OwnIcon(_) => self.drew("icon: own"),
             ItemIcon::Target(target) => self.drew(format!("icon: as {}", target.name)),

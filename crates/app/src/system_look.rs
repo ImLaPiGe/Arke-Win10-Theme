@@ -52,6 +52,9 @@ pub(crate) fn set(on: bool, cx: &mut App) {
     }
     // Folders of Windows' own kinds are looked at again: which icon they get depends on this.
     MediaStore::reread_icons(cx);
+    // A folder's preview is drawn on the system's folder icon with these icons on and on
+    // Arke's folder with them off (this fork): drawn again from the other mode's picture.
+    MediaStore::reread_folder_previews(cx);
     // Every view draws icons.
     cx.refresh_windows();
 }

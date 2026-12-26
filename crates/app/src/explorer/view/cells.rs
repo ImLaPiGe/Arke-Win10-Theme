@@ -650,7 +650,8 @@ pub(super) fn own_visual(
 /// folder's back and its front flap, so they look tucked into it. They replace the sheet of paper
 /// the plain large folder shows.
 ///
-/// With the system's icons folders show none (`MediaKey::shows_pictures`).
+/// Arke's own icons use this collage; with the system's icons (this fork) Windows' folder
+/// thumbnail is drawn as it is instead ([`folder_with_system_picture`]).
 pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> AnyElement {
     let layer = |icon: Icon, color: gpui::Rgba| {
         svg()
@@ -679,6 +680,24 @@ pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> 
         )
         .child(layer(Icon::FolderLgFront, front))
         .child(layer(Icon::FolderLgLip, lip))
+        .into_any_element()
+}
+
+/// A folder's preview made with the system's icons (this fork): the system's folder icon with
+/// its first pictures (thumbnails or type icons) tucked into it as Explorer draws them, made by
+/// `media` and drawn as it is, with no Arke layers around it.
+pub(crate) fn folder_with_system_picture(picture: Arc<RenderImage>, size: Pixels) -> AnyElement {
+    div()
+        .debug_selector(|| "folder-pictures".to_owned())
+        .relative()
+        .size(size)
+        .flex_none()
+        .child(
+            img(picture)
+                .size(size)
+                .flex_none()
+                .object_fit(ObjectFit::Contain),
+        )
         .into_any_element()
 }
 

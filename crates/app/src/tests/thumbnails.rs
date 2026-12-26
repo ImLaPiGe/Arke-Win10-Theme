@@ -1884,6 +1884,90 @@ fn folders_show_the_pictures_they_hold(cx: &mut TestAppContext) {
     assert!(!cached(r"C:\album324\Tune\b.png"));
 }
 
+/// This fork: with the system's icons on, a folder shows the preview Windows 10 Explorer draws
+/// for it on the system's own folder icon: the first two files in name order tucked in as
+/// sheets on it. A picture shows its thumbnail, a file that has none its type's icon; a folder
+/// holding only folders gets Windows' generic folder picture, an empty one keeps the plain
+/// icon. None of it is asked of the shell as a whole folder thumbnail.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn picture_folders_draw_their_pictures_on_the_system_folder_icon(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C://sys324",
+        vec![
+            picture_folder("Empty", 1),
+            picture_folder("Subs", 4),
+            picture_folder("Text", 2),
+            picture_folder("Trip", 3),
+        ],
+    );
+    fs.insert_dir(r"C://sys324//Empty", Vec::new());
+    fs.insert_dir(r"C://sys324//Subs", vec![dir("inner")]);
+    fs.insert_dir(r"C://sys324//Text", vec![file("notes.txt", 10)]);
+    fs.insert_dir(
+        r"C://sys324//Trip",
+        vec![file("a.png", 100), file("b.png", 100)],
+    );
+    fs.set_content(r"C://sys324//Trip//a.png", png_bytes(30, 30));
+    fs.set_content(r"C://sys324//Trip//b.png", png_bytes(30, 30));
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C://sys324");
+    wait_until(cx, &view, "load", loaded(r"C://sys324"));
+    let icons = |cx: &mut VisualTestContext, system: bool| {
+        cx.update(|_, cx| crate::system_look::set(system, cx));
+        cx.run_until_parked();
+    };
+    icons(cx, true);
+    cx.simulate_keystrokes("ctrl-shift-2");
+    let expected: Vec<(PathBuf, MediaKind)> = ["Subs", "Text", "Trip"]
+        .map(|name| (PathBuf::from(r"C://sys324").join(name), MediaKind::FolderPictures))
+        .to_vec();
+    draw_until(cx, "the folders' previews", |cx| {
+        view.update(cx, |v, cx| v.media.read(cx).loaded()) == expected
+    });
+    draw_frames(cx, 20);
+    assert_eq!(
+        picture_reads(r"C://sys324"),
+        ["Empty", "Subs", "Text", "Trip"]
+            .map(|name| PathBuf::from(r"C://sys324").join(name)),
+        "each plain folder's listing is read once"
+    );
+    assert_eq!(
+        *shell.video_thumbs.lock(),
+        [PathBuf::from(r"C://sys324").join("Subs")],
+        "only the folder of nothing but folders asks Windows for its generic picture"
+    );
+    let asked_icons = shell.system_icons.lock().clone();
+    assert!(
+        asked_icons.contains(&crate::shell::SystemIcon::Folder),
+        "the system's folder icon is read for the composition"
+    );
+    assert!(
+        asked_icons.contains(&crate::shell::SystemIcon::Type("txt".into())),
+        "the text file's type icon is read for its sheet"
+    );
+    let px = view.update(cx, |v, _| v.thumbnail_px());
+    let cached = |name: &str| {
+        let key = arke_core::thumb_cache::ThumbKey {
+            path: PathBuf::from(r"C://sys324//Trip").join(name),
+            modified: None,
+            size: 100,
+            px,
+        };
+        crate::media::thumb_cache().in_memory(&key).is_some()
+    };
+    assert!(
+        cached("a.png") && cached("b.png"),
+        "the folder's two pictures are made for its preview"
+    );
+    assert!(
+        cx.debug_bounds("folder-pictures").is_some(),
+        "the folders' previews are drawn"
+    );
+    icons(cx, false);
+}
+
 /// #1001: a folder of videos shows their frames on its icon, made by Windows like the grid's; a
 /// video Windows has no frame for is passed over for the next one.
 #[gpui::test]

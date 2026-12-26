@@ -119,6 +119,7 @@ pub mod filetype;
 pub mod filter;
 pub mod folder_handler;
 pub mod folder_pictures;
+pub mod folder_thumb;
 pub mod folder_shortcut;
 pub mod format;
 pub mod frecency;

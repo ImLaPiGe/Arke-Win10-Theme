@@ -541,8 +541,9 @@ const DEVICE_PX: u32 = 384;
 /// The layout of the prints on a folder's icon ([`arke_core::folder_pictures`]), part of the key
 /// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
-/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185).
-const FOLDER_PICTURES_LAYOUT: u64 = 2;
+/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185);
+/// 3 draws the system's folder icon with the sheets on it (this fork).
+const FOLDER_PICTURES_LAYOUT: u64 = 3;
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -718,13 +719,13 @@ impl MediaKey {
             })
     }
 
-    /// Whether the icons view shows the pictures a folder holds on its icon (#324): a plain
-    /// folder, not one with a custom icon of its own ([`Self::folder_icon`]), a link (it may lead
-    /// anywhere, a network share included) or an online-only cloud folder (listing it downloads).
-    /// None with the system's icons, which have no front for them to be tucked behind.
+    /// Whether the icons view shows a preview on a folder's icon (#324): a plain folder, not one
+    /// with a custom icon of its own ([`Self::folder_icon`]), a link (it may lead anywhere, a
+    /// network share included) or an online-only cloud folder (listing it downloads).
+    /// With the system's icons (this fork) the preview is composed onto Windows' own folder
+    /// icon, of its first pictures' thumbnails or its files' type icons, as Explorer draws it.
     pub(crate) fn shows_pictures(entry: &Entry) -> bool {
         entry.kind == arke_core::EntryKind::Dir
-            && !system_look::is_on()
             && !entry.is_cloud_placeholder()
             && !crate::localized::may_have_name(entry.attributes)
     }
@@ -891,8 +892,12 @@ impl MediaKey {
             modified: self.modified,
             size: match self.kind {
                 // A folder's pictures are kept by the layout of their prints too, so a new one
-                // doesn't show a picture kept on disk in the old one.
-                MediaKind::FolderPictures => FOLDER_PICTURES_LAYOUT,
+                // doesn't show a picture kept on disk in the old one. With the system's icons
+                // (this fork) the preview is drawn on Windows' folder icon instead of Arke's
+                // collage, so each mode keeps its own.
+                MediaKind::FolderPictures => {
+                    FOLDER_PICTURES_LAYOUT + u64::from(cfg!(windows) && system_look::is_on())
+                }
                 MediaKind::Video if !is_clip(&self.path) => self.size | PROVIDER_PICTURE,
                 _ => self.size,
             },
@@ -1154,6 +1159,169 @@ fn url_look(
 /// in a folder.
 static URL_ICONS_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
+/// What the system's own folder previews need from the shell, kept once per size instead of once
+/// per folder: the system's folder icon, the icons of the file types shown on folders without
+/// pictures (trimmed to what they draw), and Windows' generic folder preview for a folder that
+/// holds nothing but folders.
+#[derive(Default)]
+pub(crate) struct SystemFolderBases {
+    folders: Mutex<HashMap<u32, Thumbnail>>,
+    types: Mutex<HashMap<(String, u32), Option<Thumbnail>>>,
+    generic: Mutex<HashMap<u32, Thumbnail>>,
+}
+
+impl SystemFolderBases {
+    /// The system's folder icon at `px`, drawn `px` pixels high: read once per size.
+    #[cfg(windows)]
+    fn folder(&self, shell: &dyn crate::shell::Shell, px: u32) -> Option<Thumbnail> {
+        if let Some(base) = self.folders.lock().get(&px) {
+            return Some(base.clone());
+        }
+        let base = shell.system_icon(&crate::shell::SystemIcon::Folder, px)?;
+        self.folders.lock().insert(px, base.clone());
+        Some(base)
+    }
+
+    /// The icon of files of type `ext` at `px`, trimmed to what it draws so it fills a sheet
+    /// the way Windows draws a file that has no thumbnail on a folder's preview; read once per
+    /// type and size. `None` when the shell has none for the type.
+    #[cfg(windows)]
+    fn type_icon(&self, shell: &dyn crate::shell::Shell, ext: &str, px: u32) -> Option<Thumbnail> {
+        let key = (ext.to_owned(), px);
+        if let Some(icon) = self.types.lock().get(&key) {
+            return icon.clone();
+        }
+        let icon = shell
+            .system_icon(&crate::shell::SystemIcon::Type(ext.to_owned()), px)
+            .map(|icon| arke_core::folder_thumb::trimmed(&icon));
+        self.types.lock().insert(key, icon.clone());
+        icon
+    }
+
+    /// Windows' generic folder preview (its open folder with a placeholder picture), for a
+    /// folder holding nothing but folders: the same picture for every one, so it is read from
+    /// the shell for the first such folder of a size and kept for the rest.
+    #[cfg(windows)]
+    fn generic_folder(
+        &self,
+        shell: &dyn crate::shell::Shell,
+        px: u32,
+        dir: &Path,
+    ) -> Option<Thumbnail> {
+        if let Some(folder) = self.generic.lock().get(&px) {
+            return Some(folder.clone());
+        }
+        let folder = shell.video_thumbnail(dir, px.max(1)).ok().flatten()?;
+        self.generic.lock().insert(px, folder.clone());
+        Some(folder)
+    }
+}
+
+/// The type extension (`lowercase`, no dot) of the file `entry` names: empty for none.
+#[cfg(windows)]
+fn type_extension(entry: &Entry) -> String {
+    Path::new(&*entry.name)
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// The sheet a file of type `ext` shows on its folder's preview when it has no thumbnail of its
+/// own: its type's icon, trimmed to what it draws ([`arke_core::folder_thumb::trimmed`]).
+#[cfg(windows)]
+fn type_sheet(
+    bases: &SystemFolderBases,
+    shell: &dyn crate::shell::Shell,
+    ext: &str,
+    px: u32,
+) -> Option<Thumbnail> {
+    bases.type_icon(shell, ext, px)
+}
+
+/// The preview of `dir` on the system's own folder icon (this fork, Windows), at `px`, drawn as
+/// Windows 10 File Explorer draws a folder's: the system's folder icon with its first picture
+/// or two tucked into it as sheets ([`arke_core::folder_thumb::compose_on_folder`]). The files
+/// are the folder's first two in File Explorer's name order, hidden ones left out: a picture
+/// (or video) shows its thumbnail as [`folder_pictures`] makes it (the grid's cached one where
+/// it has them), a file that has none shows its type's icon. A folder holding only folders
+/// shows Windows' generic folder picture; an empty one (or only hidden items) has none and
+/// keeps the plain folder icon. The folder icon and type icons are kept in `bases`, asked of
+/// the shell once per size. Reads the disk: background thread.
+#[cfg(windows)]
+fn system_folder_preview(
+    fs: &dyn arke_core::Fs,
+    shell: &dyn crate::shell::Shell,
+    turns: &DiskTurns,
+    bases: &SystemFolderBases,
+    dir: &Path,
+    px: u32,
+) -> Option<Thumbnail> {
+    let side = px.max(1);
+    let listing = fs.read_dir(dir).ok()?;
+    #[cfg(test)]
+    FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
+    let entries: Vec<Entry> = listing
+        .take(arke_core::folder_pictures::SCAN_LIMIT)
+        .filter_map(Result::ok)
+        .collect();
+    let mut files: Vec<&Entry> = entries
+        .iter()
+        .filter(|entry| entry.kind != arke_core::EntryKind::Dir && !entry.is_hidden())
+        .collect();
+    if files.is_empty() {
+        let has_folders = entries
+            .iter()
+            .any(|entry| entry.kind == arke_core::EntryKind::Dir && !entry.is_hidden());
+        return has_folders.then(|| bases.generic_folder(shell, side, dir)).flatten();
+    }
+    files.sort_by(|a, b| a.collation().cmp(b.collation()));
+    let mut sheets = Vec::with_capacity(arke_core::folder_pictures::MAX_PICTURES);
+    for entry in files
+        .into_iter()
+        .take(arke_core::folder_pictures::MAX_PICTURES)
+    {
+        let path = dir.join(&*entry.name);
+        let own = (arke_core::filetype::can_thumbnail(entry)
+            || arke_core::folder_pictures::is_video(entry))
+        .then(|| {
+            let key = ThumbKey {
+                path: path.clone(),
+                modified: entry.modified,
+                size: entry.size,
+                px: side,
+            };
+            thumb_cache().load(&key, || {
+                if arke_core::folder_pictures::is_video(entry) {
+                    // None when the host can't be asked or Windows has no frame: the file's
+                    // type shows instead, as for one without a thumbnail.
+                    return match shell.video_thumbnail(&path, side) {
+                        Ok(frame) => frame,
+                        Err(e) => {
+                            log::info!("folder picture: no frame of {}: {e}", path.display());
+                            None
+                        }
+                    };
+                }
+                let turn = turns.turn(&path);
+                // Only folders on local disks show their pictures: read whole, in one go.
+                picture_thumbnail(fs, &path, side, turn.as_deref(), None)
+                    .ok()?
+                    .ok()
+            })
+        })
+        .flatten()
+        .or_else(|| type_sheet(bases, shell, &type_extension(entry), side));
+        if let Some(sheet) = own {
+            sheets.push(sheet);
+        }
+    }
+    if sheets.is_empty() {
+        return None;
+    }
+    let base = bases.folder(shell, side)?;
+    arke_core::folder_thumb::compose_on_folder(&base, &sheets, side)
+}
+
 /// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
 /// thumbnails of its first pictures, or of its videos (#1001; a frame Windows makes in the
 /// thumbnail host, as for the grid). Those the grid made for the same size are taken from the
@@ -1167,9 +1335,20 @@ fn folder_pictures(
     shell: &dyn crate::shell::Shell,
     svg: &gpui::SvgRenderer,
     turns: &DiskTurns,
+    bases: &SystemFolderBases,
     dir: &Path,
     px: u32,
 ) -> Option<Thumbnail> {
+    // With the system's icons (this fork, Windows) the folder shows the system's folder icon
+    // with its pictures drawn on it as sheets, as File Explorer does
+    // ([`system_folder_preview`]); empty folders keep the plain system folder icon. Arke's own
+    // collage below is for Arke's icons.
+    if system_look::is_on() {
+        #[cfg(windows)]
+        return system_folder_preview(fs, shell, turns, bases, dir, px);
+        #[cfg(not(windows))]
+        return None;
+    }
     #[cfg(test)]
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
     let listing = fs.read_dir(dir).ok()?;
@@ -1827,10 +2006,12 @@ impl MediaStore {
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
             })
         };
+        let folder_bases = Arc::new(SystemFolderBases::default());
         let folder_pictures = {
             let fs = Arc::clone(&services.fs);
             let shell = Arc::clone(&services.shell);
             let turns = Arc::clone(&turns);
+            let bases = Arc::clone(&folder_bases);
             let tx = tx.clone();
             // Two at a time, and only the folders on screen and a page around them: the queue
             // forgets the rest when a view scrolls on, so a folder of thousands of subfolders is
@@ -1840,7 +2021,7 @@ impl MediaStore {
             Loader::new("folder-pictures", 2, move |key: &MediaKey| {
                 let thumb = thumb_cache().load(&key.thumb_key(), || {
                     let (fs, shell) = (fs.as_ref(), shell.as_ref());
-                    folder_pictures(fs, shell, &svg, &turns, &key.path, key.px)
+                    folder_pictures(fs, shell, &svg, &turns, &bases, &key.path, key.px)
                 });
                 if thumb.is_none() {
                     remember_no_preview(key);
@@ -1934,7 +2115,7 @@ impl MediaStore {
                     MediaKind::Video => self.videos.acknowledge(&key),
                     MediaKind::Cloud => self.clouds.acknowledge(&key),
                     MediaKind::Pdf => self.pdfs.acknowledge(&key),
-                    MediaKind::FolderPictures => self.folder_pictures.acknowledge(&key),
+                    MediaKind::FolderPictures => self.preview_read(&key, cx),
                     MediaKind::Device => self.devices.acknowledge(&key),
                 }
                 if key.kind == MediaKind::FolderIcon {
@@ -2057,11 +2238,59 @@ impl MediaStore {
         });
     }
 
+    /// The folders' previews are drawn on Windows' own folder icon with the system's icons and
+    /// on Arke's with Arke's (this fork): after the setting changes, the ones shown are drawn
+    /// again from the other mode's kept picture.
+    pub(crate) fn reread_folder_previews(cx: &mut App) {
+        let Some(store) = Self::existing(cx) else {
+            return;
+        };
+        store.update(cx, |store, cx| {
+            let preview = |key: &MediaKey| key.kind == MediaKind::FolderPictures;
+            store.stale_icons.extend(
+                store
+                    .decoded
+                    .keys()
+                    .filter(|key| preview(key))
+                    .map(|key| (key.clone(), false)),
+            );
+            store.stale_icons.extend(
+                store
+                    .folder_pictures
+                    .in_flight()
+                    .into_iter()
+                    .filter(preview)
+                    .map(|key| (key, true)),
+            );
+            if !store.stale_icons.is_empty() {
+                store.resend = true;
+                store.open_frame(cx);
+            }
+        });
+    }
+
     /// The loader's answer for the icon `key` came, for the caller to take in. The one it replaces
     /// ([`Self::reread_icons`]) goes; one the loader was reading when the icons were to be read
     /// again is asked for once more.
     fn icon_read(&mut self, key: &MediaKey, cx: &mut Context<Self>) {
         self.icons.acknowledge(key);
+        let Some(read_before) = self.stale_icons.remove(key) else {
+            return;
+        };
+        if let Some(old) = self.decoded.remove(key) {
+            free_image(old, cx);
+        }
+        if read_before {
+            self.stale_icons.insert(key.clone(), false);
+            self.resend = true;
+            self.open_frame(cx);
+        }
+    }
+
+    /// A folder's preview `key` was asked once more (the system's icons were switched, this
+    /// fork): the one shown before goes, and one whose read was under way is asked again.
+    fn preview_read(&mut self, key: &MediaKey, cx: &mut Context<Self>) {
+        self.folder_pictures.acknowledge(key);
         let Some(read_before) = self.stale_icons.remove(key) else {
             return;
         };
