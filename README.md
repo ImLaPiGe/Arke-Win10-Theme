@@ -3,10 +3,10 @@
 <h1 align="center">Arke-Win10-Theme</h1>
 
 <p align="center"><b>给 Arke 换上 Windows 10 文件资源管理器的外观</b><br>
-社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 0.15.0（<code>b5cf70eb</code>）开发，不是原版 Arke</p>
+社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 0.15.1（<code>cbfdc017</code>）开发，不是原版 Arke</p>
 
 <p align="center">
-  <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
+  <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.1-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0">
 </p>
@@ -23,11 +23,11 @@
 
 *下载文件夹按修改日期分组（按文件夹单独开启，默认不分组）*
 
-> 截图为 0.13 时期界面；0.15.0 保留 Win10 主题并适配上游新版侧边栏与收藏夹布局。
+> 截图为 0.13 时期界面；0.15.1 保留 Win10 主题并适配上游新版侧边栏与收藏夹布局。
 
 ## 下载
 
-**[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2)**（0.15.0，约 62 MB，单文件绿色版）
+**[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.1-win10.1)**（0.15.1，约 56 MB，59,189,703 字节，单文件绿色版）
 
 双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
 
@@ -38,7 +38,8 @@
 - **按文件夹分组显示**：分组开关只影响当前文件夹并自动记住，默认不分组；支持选择分组依据列、文件夹独立成组以及「同时应用到子文件夹」。
 - **回收站响应修复**：部分删除失败时的计数和「以管理员身份继续」筛选都在后台线程完成，大目录下不再卡住窗口。
 - **调试构建**：`windowed` 调试版不弹出命令行窗口。
-- **继承上游 0.15.0 的新能力**：标签、工作区、收藏夹分组/Shelf、自定义右键命令、欢迎页、压缩包当文件夹、便携设备/FTP 等。
+- **系统文件夹预览**：默认的系统图标模式下，文件夹图标直接显示照片缩略图或文件类型图标，支持 HEIC、AVIF、JPEG XL、JXR 与相机 RAW。
+- **继承上游 0.15.1 的新能力**：标签、工作区、收藏夹分组/Shelf、自定义右键命令、欢迎页、压缩包当文件夹、便携设备/FTP 等。
 
 ## 从源码构建
 
@@ -60,9 +61,9 @@ cargo build -p arke-app --features windowed --release
 
 # Arke-Win10-Theme (English)
 
-**A community fork of [Arke](https://github.com/Koimsurai/Arke) that gives it the look and feel of Windows 10 File Explorer — not the original Arke.** Based on upstream Arke 0.15.0 (`b5cf70eb`).
+**A community fork of [Arke](https://github.com/Koimsurai/Arke) that gives it the look and feel of Windows 10 File Explorer — not the original Arke.** Based on upstream Arke 0.15.1 (`cbfdc017`).
 
-[⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.0-win10.2) (0.15.0, about 62 MB, single portable exe, no Rust needed).
+[⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.1-win10.1) (0.15.1, about 56 MB, 59,189,703 bytes, single portable exe, no Rust needed).
 
 ## What changed
 
@@ -71,7 +72,8 @@ cargo build -p arke-app --features windowed --release
 - **Per-folder grouping**: the grouping switch applies only to the current folder and is remembered; off by default. Choose the grouping column, keep folders in their own group, and apply it to subfolders.
 - **Recycle Bin responsiveness**: the partly-failed purge tally and the "continue as administrator" filter run off the UI thread.
 - **Debug builds**: `windowed` debug builds open no console window.
-- **Inherits upstream 0.15.0 features**: tags, workspaces, favorite groups and the Shelf, custom context-menu commands, the welcome page, archives as folders, portable devices/FTP and more.
+- **System folder previews**: in the default System icons mode, Windows folder icons show photo thumbnails or a file-type icon, including HEIC, AVIF, JPEG XL, JXR and camera RAW.
+- **Inherits upstream 0.15.1 features**: tags, workspaces, favorite groups and the Shelf, custom context-menu commands, the welcome page, archives as folders, portable devices/FTP and more.
 
 ## Build from source
 

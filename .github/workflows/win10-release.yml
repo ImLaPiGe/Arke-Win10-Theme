@@ -31,12 +31,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          notes="release-notes-win10-theme-0.15.3-rc.1.md"
-          sed -i "s#](release-notes-win10-theme-0.15.3-rc.1.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.3-rc.1.en.md)#" "$notes"
+          notes="release-notes-win10-theme-0.15.1.md"
+          sed -i "s#](release-notes-win10-theme-0.15.1.en.md)#](https://github.com/ImLaPiGe/Arke-Win10-Theme/blob/win10-explorer-theme/release-notes-win10-theme-0.15.1.en.md)#" "$notes"
           # Pre-release tags (`-rc.N`, `-beta.N`, `-pre.N`): published as a pre-release and no
           # existing release is withdrawn; the stable downloads stay as they are.
           pre_flag=""
-          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.0）"
+          title="Arke-Win10-Theme ${tag}（同步上游 Arke 0.15.1）"
           if [[ "$tag" == *-rc.* || "$tag" == *-beta.* || "$tag" == *-pre.* ]]; then
             pre_flag="--prerelease"
             title="Arke-Win10-Theme ${tag}（预发布）"
