@@ -284,7 +284,7 @@ impl Sidebar {
                     .text_color(theme::text())
             })
             .when(!here, |d| {
-d.text_color(theme::text_muted())
+                d.text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::win10_hover()).text_color(theme::text()))
             })
             .child(

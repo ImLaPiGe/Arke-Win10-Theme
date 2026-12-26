@@ -345,7 +345,7 @@ impl Render for Explorer {
                     .flex_1()
                     .min_h_0()
                     .mr(self.paper_margin_right())
-.mb(theme::row_wash_inset())
+                    .mb(theme::row_wash_inset())
                     .rounded(theme::r_8())
                     .bg(theme::win10_list_surface())
                     .children(super::backdrop::layer(window, cx))
