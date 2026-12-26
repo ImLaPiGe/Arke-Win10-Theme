@@ -1,7 +1,5 @@
 # Questions and known limitations
 
-[简体中文](faq.zh-CN.md)
-
 Things people ask about again and again. Each answer says what happens, why, and what to do. If yours
 isn't here, [Discussions](https://github.com/Koimsurai/Arke/discussions) is the place for questions,
 and Settings › About and updates › Report a problem opens a bug report with the details filled in.
