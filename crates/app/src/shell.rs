@@ -1529,6 +1529,29 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (items, progress);
         Err(ShellError::Unsupported)
     }
+    /// Empties the whole Recycle Bin on one background pass, without waiting for the page to
+    /// list it: lists the bin itself and deletes every item it finds (`progress.cancel` stops
+    /// before the next item; failures are reported as `ShellError::Items`). Background thread.
+    fn recycle_purge_all(&self, progress: &OpProgress) -> Result<OpOutcome, ShellError> {
+        let mut items = Vec::new();
+        let mut stopped = false;
+        let unreadable = self.recycle_bin(&mut |batch| {
+            if progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                stopped = true;
+                return false;
+            }
+            items.extend(batch);
+            true
+        })?;
+        let _ = unreadable;
+        if stopped {
+            return Ok(OpOutcome::Cancelled);
+        }
+        if items.is_empty() {
+            return Ok(OpOutcome::Done);
+        }
+        self.recycle_purge(&items, progress)
+    }
     /// Puts files on the system clipboard and returns the resulting clipboard sequence number.
     /// Background thread; retries while another program holds the clipboard.
     fn set_clipboard_files(&self, files: &ClipboardFiles) -> Result<u32, ShellError>;

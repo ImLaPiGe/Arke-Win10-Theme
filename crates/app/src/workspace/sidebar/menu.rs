@@ -177,6 +177,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::SetSidebarPeek(_) => Icon::Sidebar,
         A::ToggleFollow(true)
         | A::FavoritesAsList(true)
+        | A::ToggleDriveSpace(true)
         | A::WorkspaceAuto { on: true, .. }
         | A::WorkspaceFirst { on: true, .. } => Icon::Check,
         A::Layout(action) => return action.glyph(),
@@ -203,6 +204,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::RevealFile(_)
         | A::ToggleFollow(false)
         | A::FavoritesAsList(false)
+        | A::ToggleDriveSpace(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs
         | A::CloseTabsAfter(_)
@@ -314,6 +316,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::SetSidebarPeek(_)
         | A::ToggleFollow(_)
         | A::FavoritesAsList(_)
+        | A::ToggleDriveSpace(_)
         | A::ShelfToHere { .. }
         | A::ShelfClear
         | A::ShelfRemove(_)
@@ -435,6 +438,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::SetSidebarPeek(_) => 12,
         A::ToggleFollow(_) => 14,
         A::FavoritesAsList(_) => 15,
+        A::ToggleDriveSpace(_) => 14,
         // The "All tabs" list: the tabs, then what the title row had no room for.
         A::SwitchToTab(_) => 16,
         A::NewTab => 17,
@@ -460,6 +464,7 @@ pub(super) const fn menu_checked(action: &SidebarAction) -> bool {
         action,
         SidebarAction::ToggleFollow(true)
             | SidebarAction::FavoritesAsList(true)
+            | SidebarAction::ToggleDriveSpace(true)
             | SidebarAction::WorkspaceAuto { on: true, .. }
             | SidebarAction::WorkspaceFirst { on: true, .. }
             | SidebarAction::OpenWorkspace { now: true, .. }
@@ -828,6 +833,12 @@ impl Workspace {
             let kind = places.iter().find(|p| p.path == path).map(|p| p.kind);
             let mapped = matches!(kind, Some(PlaceKind::Drive { remote: true, .. }));
             let drive = matches!(kind, Some(PlaceKind::Drive { remote: false, .. }));
+            if matches!(kind, Some(PlaceKind::Drive { .. })) {
+                items.push(row(
+                    t!("sidebar.drive_space"),
+                    SidebarAction::ToggleDriveSpace(settings.sidebar_drive_space),
+                ));
+            }
             let net_place = shares.iter().any(|p| p == path);
             let location = mapped && crate::place_names::is_network_location(path);
             if mapped && !location {

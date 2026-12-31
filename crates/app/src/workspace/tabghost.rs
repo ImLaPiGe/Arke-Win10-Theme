@@ -111,14 +111,14 @@ impl Workspace {
         };
         let content: crate::popup::Content = {
             let (hint, alive) = (Rc::clone(&ghost.hint), Rc::clone(&ghost.alive));
-            Rc::new(move |_, window, _| {
+            Rc::new(move |_, window, cx| {
                 if !alive.get() {
                     return None;
                 }
                 crate::popup::pass_mouse_through(window);
                 Some(ghost_chip(
                     title.clone(),
-                    page_or_root(page, root.as_ref()),
+                    page_or_root(page, root.as_ref(), cx),
                     hint.borrow().clone(),
                 ))
             })

@@ -330,7 +330,7 @@ impl Render for DraggedTab {
             .rounded(theme::r_8())
             .text_size(theme::fs_14())
             .text_color(theme::text())
-            .child(sidebar::page_or_root(self.page, self.root.as_ref()))
+            .child(sidebar::page_or_root(self.page, self.root.as_ref(), cx))
             .child(self.title.clone())
             .children(pin)
             .into_any_element()

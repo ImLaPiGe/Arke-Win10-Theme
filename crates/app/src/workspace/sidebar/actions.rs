@@ -342,6 +342,12 @@ impl Workspace {
                     s.update(|st| st.set_favorites_in_list(!on, &places), cx);
                 });
             }
+            SidebarAction::ToggleDriveSpace(on) => {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(|st| st.sidebar_drive_space = !on, cx);
+                });
+                cx.notify();
+            }
             SidebarAction::MoveToTiles(path) => {
                 let places = Arc::clone(&self.active_view().read(cx).places);
                 SettingsStore::global(cx).update(cx, |s, cx| {

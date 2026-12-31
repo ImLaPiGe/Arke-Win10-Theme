@@ -3977,6 +3977,24 @@ recycle.purged_other:
   uk: "Безповоротно видалено елементів: %{count}"
   sk: "Natrvalo odstránené položky: %{count}"
   cs: "Trvale odstraněné položky: %{count}"
+recycle.emptied:
+  en: "Emptied the Recycle Bin"
+  zh-TW: "已清空資源回收筒"
+  zh-CN: "已清空回收站"
+  de: Papierkorb geleert
+  es: Papelera de reciclaje vaciada
+  pt-BR: Lixeira esvaziada
+  ja: ごみ箱を空にしました
+  ru: Корзина очищена
+  fr: Corbeille vidée
+  ko: 휴지통을 비웠습니다
+  th: ล้างถังรีไซเคิลแล้ว
+  vi: Đã dọn sạch Thùng rác
+  it: Cestino svuotato
+  pl: Kosz opróżniony
+  uk: Кошик очищено
+  sk: Kôš vyprázdnený
+  cs: Koš vysypán
 recycle.purged_partial_one:
   en: "Permanently deleted 1 item; %{failed} couldn't be deleted"
   zh-TW: "已永久刪除 %{count} 個項目；%{failed} 個無法刪除"
@@ -4085,6 +4103,24 @@ recycle.confirm_empty_title:
   uk: Очистити кошик?
   sk: Vyprázdniť Kôš?
   cs: Vysypat Koš?
+recycle.confirm_empty_all:
+  en: "Everything in the Recycle Bin will be permanently deleted. This can't be undone."
+  zh-TW: "資源回收筒裡的所有項目都會永久刪除，無法復原。"
+  zh-CN: "回收站中的所有项目都将永久删除，无法恢复。"
+  de: Alle Elemente im Papierkorb werden endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.
+  es: Todos los elementos de la Papelera de reciclaje se eliminarán permanentemente. Esta acción no se puede deshacer.
+  pt-BR: Todos os itens da Lixeira serão excluídos permanentemente. Isso não pode ser desfeito.
+  ja: ごみ箱内のすべての項目が完全に削除されます。この操作は元に戻せません。
+  ru: "Все элементы корзины будут удалены окончательно. Это нельзя отменить."
+  fr: "Tous les éléments de la Corbeille seront supprimés définitivement. Cette action est irréversible."
+  ko: "휴지통의 모든 항목이 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
+  th: "ทุกรายการในถังรีไซเคิลจะถูกลบถาวร การดำเนินการนี้เลิกทำไม่ได้"
+  vi: Tất cả các mục trong Thùng rác sẽ bị xóa vĩnh viễn. Không thể hoàn tác.
+  it: Tutti gli elementi del Cestino verranno eliminati permanentemente. L’operazione non può essere annullata.
+  pl: Wszystkie elementy w Koszu zostaną usunięte na stałe. Tej operacji nie można cofnąć.
+  uk: Усі елементи кошика буде видалено безповоротно. Скасувати це неможливо.
+  sk: Všetky položky v Koši sa odstránia natrvalo. Túto akciu nie je možné vrátiť späť.
+  cs: Všechny položky v Koši budou trvale odstraněny. Tuto akci nelze vrátit zpět.
 recycle.confirm_empty_one:
   en: "1 item will be permanently deleted. This can't be undone."
   zh-TW: "裡面的 %{count} 個項目會永久刪除，無法復原。"

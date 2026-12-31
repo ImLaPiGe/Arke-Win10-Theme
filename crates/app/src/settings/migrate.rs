@@ -11,7 +11,7 @@ use super::{BACKDROP_ACRYLIC, BACKDROP_KEY, Material, Settings, SidebarSection};
 /// Schema version of the settings file, written in it as `version`. A file without one is version
 /// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
 /// Raising it means adding the step to [`MIGRATIONS`].
-pub(super) const SETTINGS_VERSION: u32 = 4;
+pub(super) const SETTINGS_VERSION: u32 = 5;
 
 /// The migrations, in order: `MIGRATIONS[n]` brings a version-n file to version n + 1. Each gets
 /// the file's bytes (without a BOM) for keys that are no longer fields.
@@ -20,6 +20,7 @@ pub(super) const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usiz
     Settings::migrate_to_2,
     Settings::migrate_to_3,
     Settings::migrate_to_4,
+    Settings::migrate_to_5,
 ];
 
 /// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
@@ -118,6 +119,13 @@ impl Settings {
     /// keeps the number, so it doesn't switch them on again when the file comes back to this one.
     fn migrate_to_4(&mut self, _bytes: &[u8]) {
         self.network_thumbnails = true;
+    }
+
+    /// Version 4 to 5 (Win10 theme fork): transfers on one drive run together by default. Files
+    /// saved by earlier builds carry the old upstream default (`true`), so switch it off once;
+    /// after this, turning it back on in Settings stays.
+    fn migrate_to_5(&mut self, _bytes: &[u8]) {
+        self.queue_same_drive = crate::fork_defaults::DEFAULT_QUEUE_SAME_DRIVE;
     }
 
     /// "Open folders from other apps in a tab" (`open_external_in_tab`, before 0.7) became single

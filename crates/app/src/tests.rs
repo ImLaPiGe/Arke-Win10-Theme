@@ -1529,6 +1529,21 @@ impl Shell for FakeShell {
         }
     }
 
+    fn recycle_purge_all(
+        &self,
+        _progress: &crate::shell::OpProgress,
+    ) -> Result<OpOutcome, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle_purge_all called on the UI thread"
+        );
+        let items = std::mem::take(&mut *self.recycled.lock());
+        self.purged
+            .lock()
+            .extend(items.into_iter().map(|item| item.name));
+        Ok(OpOutcome::Done)
+    }
+
     fn set_clipboard_files(&self, files: &ClipboardFiles) -> Result<u32, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),

@@ -64,6 +64,12 @@ pub(super) fn bin_selected(cx: &mut VisualTestContext) -> Vec<String> {
         .collect()
 }
 
+/// How tall the bin's rows are drawn: its density starts as the fork's default (Compact), and
+/// the Win10 rows are shorter than Arke's own (`theme::h_row()`).
+fn bin_row_h() -> gpui::Pixels {
+    crate::explorer::row_height(crate::fork_defaults::DEFAULT_DENSITY, false)
+}
+
 /// How many rows the list has, drawn or not.
 pub(super) fn bin_count(cx: &mut VisualTestContext) -> u64 {
     let screen = Screen::read(cx);
@@ -161,9 +167,19 @@ fn answer(cx: &mut VisualTestContext, yes: bool) {
     cx.run_until_parked();
 }
 
-/// Whether Restore all and Empty are offered: Empty asks (and is cancelled here).
+/// Whether Empty is offered: it asks (and is cancelled here).
 fn offers_whole_bin(cx: &mut VisualTestContext) -> bool {
     let asks = press(cx, &t!("recycle.empty_bin"));
+    if asks {
+        answer(cx, false);
+    }
+    asks
+}
+
+/// Whether Restore all is offered: it asks (and is cancelled here). Unlike Empty, it is only
+/// offered once the whole bin is listed (it acts on every item and says how many).
+fn offers_restore_all(cx: &mut VisualTestContext) -> bool {
+    let asks = press(cx, &t!("recycle.restore_all"));
     if asks {
         answer(cx, false);
     }
@@ -448,6 +464,50 @@ fn emptying_the_bin_shows_progress_and_can_be_cancelled(cx: &mut TestAppContext)
         cx.debug_bounds("toast-ops-action-0").is_none(),
         "toast gone"
     );
+}
+
+/// Before the bin is listed whole (a huge bin still being read), Empty is offered and empties
+/// the whole bin, not only the rows read so far: the question gives no count, the shell clears
+/// the bin in the background on its own, and the page says it was emptied.
+#[gpui::test]
+fn emptying_works_before_the_whole_bin_is_listed(cx: &mut TestAppContext) {
+    const TOTAL: usize = 10;
+    const CHUNK: usize = 2;
+    let shell = Arc::new(FakeShell::default());
+    let (gate_tx, gate) = flume::unbounded();
+    *shell.recycle_gate.lock() = Some(gate);
+    shell.recycle_chunk.store(CHUNK, Ordering::Relaxed);
+    *shell.recycled.lock() = (0..TOTAL)
+        .map(|ix| crate::shell::RecycledItem {
+            now: format!(r"C:\$Recycle.Bin\S-1\$R{ix:04}"),
+            name: format!("file {ix}.txt"),
+            from: PathBuf::from(r"C:\o"),
+            deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(ix as u64)),
+            size: 1,
+            is_dir: false,
+        })
+        .collect();
+    let (_page, cx) = open_bin_page(cx, &shell);
+    wait_screen(cx, "the first batch", |cx| bin_count(cx) == CHUNK as u64);
+    assert!(!offers_restore_all(cx), "Restore all waits for the whole list");
+    assert!(
+        press(cx, &t!("recycle.empty_bin")),
+        "Empty asks before the list is whole"
+    );
+    answer(cx, true);
+    wait_shell_in(cx, "all items purged", || shell.purged.lock().len() == TOTAL);
+    assert!(
+        shell.recycled.lock().is_empty(),
+        "the whole bin went, not only the rows shown"
+    );
+    wait_screen(cx, "emptied", |cx| !purging(cx) && bin_count(cx) == 0);
+    assert_eq!(bin_status(cx), t!("recycle.emptied"));
+    // Let the listing that was still reading end; the page replaced it.
+    for _ in 0..TOTAL / CHUNK + 2 {
+        let _ = gate_tx.send(());
+    }
+    cx.run_until_parked();
+    assert!(shell.recycled.lock().is_empty(), "still empty");
 }
 
 /// Items that can't be deleted (a file in use) don't stop the others. The error toast names them
@@ -888,8 +948,8 @@ fn scroll_bin_to_end(cx: &mut VisualTestContext) {
 }
 
 /// #660: a bin of 20,000 items, big folders among them, read slowly. The first items show as
-/// soon as they are read, without waiting for the rest; Restore all and Empty wait for the whole
-/// bin; window activation meanwhile doesn't start the listing over (it used to, so a slow bin
+/// soon as they are read, without waiting for the rest; Restore all waits for the whole bin and
+/// Empty doesn't (it empties in the background before the count is in); window activation meanwhile doesn't start the listing over (it used to, so a slow bin
 /// never showed); and the listing ends with every item, newest first, and no "Loading" left.
 #[gpui::test]
 fn a_big_bin_shows_its_first_items_while_the_rest_is_read(cx: &mut TestAppContext) {
@@ -927,7 +987,8 @@ fn a_big_bin_shows_its_first_items_while_the_rest_is_read(cx: &mut TestAppContex
         tn!("recycle.listing", CHUNK).into_owned(),
         "the rest is still read"
     );
-    assert!(!offers_whole_bin(cx), "Restore all and Empty wait");
+    assert!(!offers_restore_all(cx), "Restore all waits for the whole bin");
+    assert!(offers_whole_bin(cx), "Empty is offered before the list is whole");
 
     // Window activation goes on with the listing running, rather than starting over.
     for _ in 0..3 {
@@ -958,13 +1019,14 @@ fn a_big_bin_shows_its_first_items_while_the_rest_is_read(cx: &mut TestAppContex
     scroll_bin_to_end(cx);
     assert_eq!(bin_rows(cx).last().map(String::as_str), Some("folder 0"));
     assert_eq!(bin_message(cx), None);
+    assert!(offers_restore_all(cx));
     assert!(offers_whole_bin(cx));
     assert_eq!(shell.recycle_listings.load(Ordering::Relaxed), 1);
 }
 
 /// #660: a bin that can't be listed says why instead of staying on "Loading": with nothing read,
 /// the reason shows in place of the list; with a part read, those items show and the reason is in
-/// a toast, and Restore all and Empty wait for a whole listing.
+/// a toast, and Restore all waits for a whole listing while Empty still clears the bin on its own.
 #[gpui::test]
 fn a_bin_that_cant_be_listed_says_why_instead_of_loading(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
@@ -996,12 +1058,13 @@ fn a_bin_that_cant_be_listed_says_why_instead_of_loading(cx: &mut TestAppContext
         None,
         "the items show, not Loading or the reason"
     );
-    assert!(!offers_whole_bin(cx), "only part of the bin is listed");
+    assert!(!offers_restore_all(cx), "only part of the bin is listed");
+    assert!(offers_whole_bin(cx), "Empty works before the whole list is in");
 
     // Readable again: the whole bin.
     *shell.recycle_error.lock() = None;
     page.update(cx, crate::recycle_bin::RecycleBin::reload);
-    wait_screen(cx, "listed whole", offers_whole_bin);
+    wait_screen(cx, "listed whole", offers_restore_all);
     assert_eq!(bin_rows(cx), ["b.txt", "a.txt"]);
 }
 
@@ -1275,7 +1338,7 @@ fn the_recycle_bin_selects_with_a_marquee(cx: &mut TestAppContext) {
     }
     let none = Modifiers::none();
     let list = cx.debug_bounds("recycle-list").expect("the list is drawn");
-    let row = crate::theme::h_row();
+    let row = bin_row_h();
     let top = list.top() + crate::theme::s_4();
     let x = list.center().x;
     // From empty space below the five rows up to the middle of the second: rows 2 to 5.
@@ -1362,7 +1425,7 @@ fn the_bin_selects_items_not_rows(cx: &mut TestAppContext) {
     let (none, ctrl, shift) = (Modifiers::none(), Modifiers::control(), Modifiers::shift());
     let list = cx.debug_bounds("recycle-list").expect("the list is drawn");
     let icon = |row: usize| {
-        let y = crate::theme::h_row() * (row as f32 + 0.5) + crate::theme::s_4();
+        let y = bin_row_h() * (row as f32 + 0.5) + crate::theme::s_4();
         list.origin + point(crate::theme::s_8() + crate::theme::s_12() + px(4.), y)
     };
     cx.simulate_mouse_down(icon(0), MouseButton::Left, none);
@@ -1375,7 +1438,7 @@ fn the_bin_selects_items_not_rows(cx: &mut TestAppContext) {
     assert_eq!(bin_rows_selected(cx), [1], "the selection went with it");
     cx.simulate_mouse_up(icon(0), MouseButton::Left, none);
     assert_eq!(bin_rows_selected(cx), [1], "let go on another item's row");
-    wait_screen(cx, "the listing's end", offers_whole_bin);
+    wait_screen(cx, "the listing's end", offers_restore_all);
 
     // A press in a selection of several keeps it, as it may be dragged; its release narrows it.
     cx.simulate_click(icon(3), shift);
@@ -1392,7 +1455,7 @@ fn the_bin_selects_items_not_rows(cx: &mut TestAppContext) {
     assert!(!press(cx, &t!("recycle.restore")));
     wait_screen(cx, "restored", |cx| bin_count(cx) == 3);
     assert_eq!(restored(0), [at(1)], "the one pressed at first");
-    wait_screen(cx, "the listing's end", offers_whole_bin);
+    wait_screen(cx, "the listing's end", offers_restore_all);
 
     // Left are 3, 4, 2; the filter shows 3 and 4, both selected, and then 2 alone.
     cx.simulate_keystrokes("ctrl-a");
@@ -1429,7 +1492,7 @@ fn the_bin_says_how_large_the_selection_is(cx: &mut TestAppContext) {
         })
         .collect();
     let (_page, cx) = open_bin_page(cx, &shell);
-    wait_screen(cx, "the listing's end", offers_whole_bin);
+    wait_screen(cx, "the listing's end", offers_restore_all);
     let all = |count: usize, size: u64| {
         tn!("recycle.summary", count, size = format_size(size)).into_owned()
     };
@@ -1493,7 +1556,7 @@ fn typing_in_the_bin_goes_to_a_name(cx: &mut TestAppContext) {
     })
     .collect();
     let (page, cx) = open_bin_page(cx, &shell);
-    wait_screen(cx, "the listing's end", offers_whole_bin);
+    wait_screen(cx, "the listing's end", offers_restore_all);
 
     cx.simulate_keystrokes("space");
     assert_eq!(bin_rows_selected(cx), [0], "Space selects the first one");
@@ -1516,7 +1579,7 @@ fn typing_in_the_bin_goes_to_a_name(cx: &mut TestAppContext) {
     let shown = cx
         .debug_bounds("list-ime-composition")
         .expect("the composition is shown");
-    let under = list.top() + crate::theme::s_4() + crate::theme::h_row();
+    let under = list.top() + crate::theme::s_4() + bin_row_h();
     assert!(
         (shown.top() - under).abs() <= gpui::px(1.),
         "under the first row, at {under:?}: {shown:?}"
@@ -1562,7 +1625,7 @@ fn a_drag_from_a_bin_rows_blank_space_draws_a_marquee(cx: &mut TestAppContext) {
         cx.debug_bounds("recycle-from-0").is_some()
     });
     let none = Modifiers::none();
-    let row = crate::theme::h_row();
+    let row = bin_row_h();
     let first = cx.debug_bounds("recycle-size-0").expect("drawn");
     let name = cx.debug_bounds("recycle-header-Name").expect("drawn");
     let from = cx.debug_bounds("recycle-from-0").expect("drawn");
@@ -2018,7 +2081,7 @@ fn the_bin_menu_acts_on_what_it_was_opened_for(cx: &mut TestAppContext) {
     let (ws, cx) = open_recycle_page(cx, &shell, &["a.txt", "b.txt"]);
     let page = ws.update(cx, |ws, _| ws.recycle_for_test()).unwrap();
     let list = cx.debug_bounds("recycle-list").expect("the list is drawn");
-    let second = list.origin + gpui::point(gpui::px(60.), crate::theme::h_row() * 1.5);
+    let second = list.origin + gpui::point(gpui::px(60.), bin_row_h() * 1.5);
     kit::right_click_at(cx, second);
     assert_eq!(bin_selected(cx), ["b.txt"]);
     let rows = super::side_menus::labels(cx).expect("the menu is open");
@@ -2376,11 +2439,11 @@ fn a_big_bin_sorts_in_the_background_without_mixing_up_items(cx: &mut TestAppCon
         .map(|id| bin_item('C', &format!("{:04}.txt", TOTAL - id), id + 1))
         .collect();
     let (page, cx) = open_bin_page(cx, &shell);
-    wait_screen(cx, "the whole bin", offers_whole_bin);
+    wait_screen(cx, "the whole bin", offers_restore_all);
     assert_eq!(bin_rows(cx)[..3], ["0001.txt", "0002.txt", "0003.txt"]);
     let list = kit::bounds(cx, "recycle-list");
     let row = |ix: usize| {
-        let y = crate::theme::h_row() * (ix as f32 + 0.5) + crate::theme::s_4();
+        let y = bin_row_h() * (ix as f32 + 0.5) + crate::theme::s_4();
         list.origin + point(px(24.), y)
     };
     let by_size = kit::bounds(cx, "recycle-header-Size").center();
@@ -2394,7 +2457,7 @@ fn a_big_bin_sorts_in_the_background_without_mixing_up_items(cx: &mut TestAppCon
     page.update(cx, crate::recycle_bin::RecycleBin::reload);
     cx.run_until_parked();
     wait_screen(cx, "listed again", |cx| bin_rows(cx)[0] == "3000.txt");
-    wait_screen(cx, "the whole bin again", offers_whole_bin);
+    wait_screen(cx, "the whole bin again", offers_restore_all);
     assert!(bin_selected(cx).is_empty(), "far down the list now");
     assert!(!asking(cx));
     cx.simulate_keystrokes("delete");
@@ -2403,7 +2466,7 @@ fn a_big_bin_sorts_in_the_background_without_mixing_up_items(cx: &mut TestAppCon
     wait_shell_in(cx, "deleted", || !shell.purged.lock().is_empty());
     assert_eq!(*shell.purged.lock(), ["0002.txt"]);
     wait_screen(cx, "gone", |cx| bin_count(cx) == TOTAL - 1);
-    wait_screen(cx, "the bin without it", offers_whole_bin);
+    wait_screen(cx, "the bin without it", offers_restore_all);
 
     // Filtered: 0001, 0010 to 0019, 1001 and 2001, the last name first.
     cx.simulate_keystrokes("ctrl-f");

@@ -737,6 +737,96 @@ fn turning_following_off_from_the_menu_leaves_the_tree(cx: &mut TestAppContext) 
     assert!(!follow_row(&ws, cx).1, "off, so no check");
 }
 
+/// The open menu's row for "Show drive space and usage bar": its place and whether it is checked.
+fn drive_space_row(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, bool) {
+    let label = t!("sidebar.drive_space").into_owned();
+    let labels = ws
+        .update(cx, |ws, _| ws.menu_labels())
+        .expect("a menu is open");
+    let ix = labels
+        .iter()
+        .position(|l| *l == label)
+        .unwrap_or_else(|| panic!("no {label:?} in {labels:?}"));
+    let checks = ws
+        .update(cx, |ws, _| ws.menu_checks())
+        .expect("a menu is open");
+    (ix, checks[ix])
+}
+
+/// Drive rows are plain by default in the Win10 fork (as in Explorer's navigation pane); the
+/// sidebar's right-click menu turns free space and the usage bar on and off, checked while on.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn drive_space_is_toggled_from_the_sidebar_menu(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_places.lock().push(Place {
+        label: "Local Disk (C:)".into(),
+        path: PathBuf::from(r"C:\"),
+        kind: PlaceKind::Drive {
+            remote: false,
+            space: Some((40, 100)),
+        },
+    });
+    let (ws, cx) = setup_workspace_with(cx, fs(), shell, r"C:\work");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", |v| {
+        loaded(r"C:\work")(v) && v.places.len() > 1
+    });
+    refresh(cx);
+    let setting = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.sidebar_drive_space)
+    };
+    assert!(!setting(cx), "plain by default");
+    assert!(cx.debug_bounds("drive usage bar").is_none(), "no bar");
+
+    // The drive row's own right-click menu carries the switch too.
+    let label = t!("sidebar.drive_space").into_owned();
+    let mut drive = cx
+        .debug_bounds("sidebar Local Disk (C:)")
+        .expect("the drive's row is drawn");
+    right_click(cx, drive.center());
+    refresh(cx);
+    let labels = side_menus::labels(cx).expect("the drive's menu is open");
+    assert!(labels.contains(&label), "{label:?} in {labels:?}");
+    side_menus::pick(cx, &label);
+    settle(cx, "the bar shows", |cx| {
+        cx.debug_bounds("drive usage bar").is_some()
+    });
+    assert!(setting(cx), "the setting stays on");
+    drive = cx
+        .debug_bounds("sidebar Local Disk (C:)")
+        .expect("the drive's row is drawn");
+    let bar = cx.debug_bounds("drive usage bar").expect("the bar");
+    assert!(
+        bar.top() > drive.top() && bar.bottom() <= drive.bottom(),
+        "the bar {bar:?} is inside its row {drive:?}"
+    );
+
+    // Right-clicked again on the drive: choosing the row puts the plain row back.
+    right_click(cx, drive.center());
+    refresh(cx);
+    assert!(side_menus::labels(cx).is_some_and(|l| l.contains(&label)));
+    side_menus::pick(cx, &label);
+    refresh(cx);
+    assert!(!setting(cx), "off again");
+    assert!(cx.debug_bounds("drive usage bar").is_none(), "no bar again");
+
+    // The sidebar's empty space carries the same switch.
+    open_space_menu(cx);
+    let (ix, checked) = drive_space_row(&ws, cx);
+    assert!(!checked, "off, so no check");
+    side_menus::pick_row(cx, ix);
+    settle(cx, "the bar shows from the sidebar menu", |cx| {
+        cx.debug_bounds("drive usage bar").is_some()
+    });
+    open_space_menu(cx);
+    assert!(drive_space_row(&ws, cx).1, "on, so checked");
+    let (ix, _) = drive_space_row(&ws, cx);
+    side_menus::pick_row(cx, ix);
+    refresh(cx);
+    assert!(!setting(cx) && cx.debug_bounds("drive usage bar").is_none());
+}
+
 fn favorite_expanded(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str) -> bool {
     ws.update(cx, |ws, cx| {
         ws.sidebar().read(cx).tree().is_open(Path::new(path), true)
@@ -899,6 +989,12 @@ fn a_drives_usage_bar_stays_inside_its_row(cx: &mut TestAppContext) {
         loaded(r"C:\work")(v) && v.places.len() > 1
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    // The bar is the opt-in look (off by default in the Win10 fork): turn it on for this test.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.sidebar_drive_space = true, cx);
+        });
+    });
     for density in [Density::Compact, Density::Standard, Density::Comfortable] {
         cx.update(|_, cx| {
             SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.density = density, cx));
@@ -911,8 +1007,8 @@ fn a_drives_usage_bar_stays_inside_its_row(cx: &mut TestAppContext) {
             .debug_bounds("drive usage bar")
             .expect("the drive's usage bar is drawn");
         assert!(
-            bar.top() > row.top() && bar.bottom() <= row.bottom(),
-            "{density:?}: the bar {bar:?} is inside its row {row:?}"
+            bar.top() > row.top() && bar.bottom() <= row.bottom() - gpui::px(1.),
+            "{density:?}: the bar {bar:?} is inside its row {row:?} with a gap below it"
         );
     }
 }

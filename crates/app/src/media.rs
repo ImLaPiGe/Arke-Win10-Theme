@@ -1266,26 +1266,34 @@ fn system_folder_preview(
     let listing = fs.read_dir(dir).ok()?;
     #[cfg(test)]
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
-    let entries: Vec<Entry> = listing
-        .take(arke_core::folder_pictures::SCAN_LIMIT)
-        .filter_map(Result::ok)
-        .collect();
-    let mut files: Vec<&Entry> = entries
-        .iter()
-        .filter(|entry| entry.kind != arke_core::EntryKind::Dir && !entry.is_hidden())
-        .collect();
-    if files.is_empty() {
-        let has_folders = entries
+    // Walk the whole listing keeping only the first MAX_PICTURES visible files in Explorer's
+    // name order: cutting the enumeration short before sorting could drop whichever files the
+    // filesystem returns late, even when they sort first (this fork).
+    let most = arke_core::folder_pictures::MAX_PICTURES;
+    let mut files: Vec<Entry> = Vec::with_capacity(most);
+    let mut has_folders = false;
+    for entry in listing.filter_map(Result::ok) {
+        if entry.is_hidden() {
+            continue;
+        }
+        if entry.kind == arke_core::EntryKind::Dir {
+            has_folders = true;
+            continue;
+        }
+        let at = files
             .iter()
-            .any(|entry| entry.kind == arke_core::EntryKind::Dir && !entry.is_hidden());
+            .position(|kept| entry.collation() < kept.collation())
+            .unwrap_or(files.len());
+        if at < most {
+            files.insert(at, entry);
+            files.truncate(most);
+        }
+    }
+    if files.is_empty() {
         return has_folders.then(|| bases.generic_folder(shell, side, dir)).flatten();
     }
-    files.sort_by(|a, b| a.collation().cmp(b.collation()));
-    let mut sheets = Vec::with_capacity(arke_core::folder_pictures::MAX_PICTURES);
-    for entry in files
-        .into_iter()
-        .take(arke_core::folder_pictures::MAX_PICTURES)
-    {
+    let mut sheets = Vec::with_capacity(most);
+    for entry in &files {
         let path = dir.join(&*entry.name);
         let by_windows = arke_core::folder_pictures::made_by_windows(entry);
         let has_picture = arke_core::filetype::can_thumbnail(entry)

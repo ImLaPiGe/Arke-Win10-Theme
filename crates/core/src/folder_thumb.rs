@@ -144,14 +144,19 @@ fn straight(p: [f32; 4]) -> [u8; 4] {
 
 /// `folder` (the system's own folder icon) with `photos` (one or two; the second in front) drawn
 /// on its sheets, its front cover drawn back over their left edge: `side` pixels each way.
-/// `None` for no picture, an unusable one, or a side too small to draw.
+/// `None` for no picture, an unusable one, or a side outside 16..=4096.
 pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) -> Option<Thumbnail> {
     let photos = &photos[..photos.len().min(2)];
-    if side < 16 || photos.is_empty() {
+    if !(16..=4096).contains(&side) || photos.is_empty() {
         return None;
     }
     let usable = |t: &Thumbnail| {
-        t.width > 0 && t.height > 0 && t.rgba.len() == t.width as usize * t.height as usize * 4
+        t.width > 0
+            && t.height > 0
+            && u64::from(t.width)
+                .checked_mul(u64::from(t.height))
+                .and_then(|pixels| pixels.checked_mul(4))
+                .is_some_and(|need| need == t.rgba.len() as u64)
     };
     if !usable(folder) || !photos.iter().all(usable) {
         return None;
@@ -162,6 +167,12 @@ pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) ->
     // The second picture's sheet is in front of the first's.
     let second = (photos.len() > 1).then(|| (&SHEET_B, &photos[1]));
     let first = (&SHEET_A, &photos[0]);
+    // The quick-reject box covers both sheets: the front sheet sticks out to the left of the
+    // back one, so SHEET_A's left edge alone would skip the second sheet's top-left corner.
+    let sheets_left = SHEET_A.left.min(SHEET_B.left);
+    let sheets_right = SHEET_A.right.max(SHEET_B.right);
+    let sheets_top = SHEET_A.top.min(SHEET_B.top);
+    let sheets_bottom = SHEET_A.bottom.max(SHEET_B.bottom);
     let (fw, fh) = (folder.width as f32, folder.height as f32);
     let mut out = vec![0u8; size * size * 4];
     for y in 0..size {
@@ -176,10 +187,10 @@ pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) ->
             let at = y_line + x * 4;
             // Whole pixel under the front cover, or clear of every sheet: the icon as it is.
             if cx1 <= covered
-                || cx1 <= SHEET_A.left
-                || cx0 >= SHEET_A.right
-                || cy1 <= SHEET_A.top
-                || cy0 >= SHEET_B.bottom
+                || cx1 <= sheets_left
+                || cx0 >= sheets_right
+                || cy1 <= sheets_top
+                || cy0 >= sheets_bottom
             {
                 let p = if exact {
                     let s = (y * size + x) * 4;
@@ -333,6 +344,8 @@ mod tests {
         .expect("drawn");
         // On the second (front, left) sheet: the second picture.
         assert_eq!(pixel(&two, 130, 150), GREEN);
+        // Its top-left corner sticks out left of the first sheet's x=77.5: still drawn.
+        assert_eq!(pixel(&two, 75, 46), GREEN);
         // On the first sheet, clear of the second: the first picture.
         assert_eq!(pixel(&two, 190, 120), RED);
         // Under the cover: the icon.
@@ -397,6 +410,16 @@ mod tests {
         // No picture or too small: none.
         assert!(compose_on_folder(&folder, &[], 64).is_none());
         assert!(compose_on_folder(&folder, &[photo.clone()], 8).is_none());
-        assert!(compose_on_folder(&solid(0, 0, FOLDER), &[photo], 64).is_none());
+        assert!(compose_on_folder(&folder, &[photo.clone()], 4097).is_none());
+        assert!(compose_on_folder(&solid(0, 0, FOLDER), &[photo.clone()], 64).is_none());
+        // Absurd sizes multiply past u64: rejected, never panicking or reading past a buffer.
+        let absurd = solid(8, 8, RED);
+        let absurd = Thumbnail {
+            width: u32::MAX,
+            height: u32::MAX,
+            ..absurd
+        };
+        assert!(compose_on_folder(&absurd, &[photo.clone()], 64).is_none());
+        assert!(compose_on_folder(&folder, &[absurd], 64).is_none());
     }
 }

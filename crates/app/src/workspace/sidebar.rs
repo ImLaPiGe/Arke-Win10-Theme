@@ -24,8 +24,8 @@ use std::rc::Rc;
 
 use arke_core::filetype::FileKind;
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, ScrollHandle, SharedString,
-    Subscription, Window, div, prelude::*,
+    AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, Rgba, ScrollHandle,
+    SharedString, Subscription, Window, div, prelude::*,
 };
 
 use super::pindrop;
@@ -108,6 +108,9 @@ pub(super) enum SidebarAction {
     /// "Show all as list" in the Favorites heading's menu, checked while every favorite is a row
     /// of the list (`true`): picked, they all go to the list, or back to the tiles (#924).
     FavoritesAsList(bool),
+    /// "Show drive space and usage bar" in the sidebar's menus, checked while drive rows show
+    /// free space and the bar (`true`): picked, it turns them off (plain rows like Explorer) or on.
+    ToggleDriveSpace(bool),
     /// A folder picked in the back or forward button's menu: `steps` down that pane's history,
     /// where `loc` was when the menu opened.
     HistoryJump {
@@ -1056,18 +1059,42 @@ impl Root {
 
 /// What a dragged tab is drawn with: the icon of the page it shows (Home, Settings), else what
 /// [`folder_or_root`] draws.
-pub(super) fn page_or_root(page: Option<Icon>, root: Option<&Root>) -> AnyElement {
-    page.map_or_else(|| folder_or_root(root), page_visual)
+pub(super) fn page_or_root(page: Option<Icon>, root: Option<&Root>, cx: &App) -> AnyElement {
+    page.map_or_else(|| folder_or_root(root), |icon| page_visual(icon, cx))
 }
 
-/// A page's icon as its tab has it.
-pub(super) fn page_visual(icon: Icon) -> AnyElement {
+/// A page's icon as its tab has it. The Recycle Bin shows the system's own bin (full or empty,
+/// as the sidebar row does), not Arke's line drawing, so a tab for it looks like Windows'.
+pub(super) fn page_visual(icon: Icon, cx: &App) -> AnyElement {
+    if icon == Icon::Trash {
+        return recycle_bin_visual(theme::icon(), theme::text_muted(), cx);
+    }
     gpui::svg()
         .path(icon.path())
         .size(theme::icon())
         .flex_none()
         .text_color(theme::text_muted())
         .into_any_element()
+}
+
+/// The Recycle Bin's icon as the sidebar row draws it: the system's own icon, empty or full,
+/// when system icons are on, else Arke's own bin (full or empty).
+pub(super) fn recycle_bin_visual(side: Pixels, color: Rgba, cx: &App) -> AnyElement {
+    let bin_icon = crate::recycle_bin::bin_icon(cx);
+    let held = matches!(bin_icon, Icon::TrashFull);
+    let arke_bin = move || {
+        gpui::svg()
+            .path(bin_icon.path())
+            .size(side)
+            .flex_none()
+            .text_color(color)
+            .into_any_element()
+    };
+    crate::system_look::icon(
+        || crate::shell::SystemIcon::RecycleBin { full: held },
+        side,
+        arke_bin,
+    )
 }
 
 /// The icon of the root or the known folder a folder is, or of an ordinary folder.

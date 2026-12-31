@@ -86,6 +86,8 @@ const HISTORY_MAX: usize = 20;
 const TICK: Duration = Duration::from_millis(200);
 /// Speed averages over this window
 const RATE_WINDOW: Duration = Duration::from_secs(4);
+/// How much transfer throughput the operation center's graph keeps (seconds)
+pub(crate) const GRAPH_WINDOW: Duration = Duration::from_secs(30);
 /// A cancelled job not stopped this long after is let go (see [`OpCenter::tick`]): the drive it
 /// waits on doesn't answer. Windows stops a job that can stop well within it.
 const LET_GO_AFTER: Duration = Duration::from_secs(3);
@@ -101,6 +103,41 @@ pub(crate) enum JobState {
     Done { took: Duration },
     Cancelled,
     Failed(String),
+}
+
+/// A transfer rate: bytes per second when the job reports bytes, otherwise items per second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Speed {
+    pub(crate) bytes: bool,
+    pub(crate) rate: f64,
+}
+
+impl Speed {
+    pub(crate) fn text(&self) -> String {
+        if self.bytes {
+            let size = arke_core::format::format_size(self.rate.round() as u64);
+            t!("ops.rate_bytes", size = size).into_owned()
+        } else {
+            let per_second = self.rate.round() as usize;
+            tn!("ops.rate", per_second).into_owned()
+        }
+    }
+}
+
+/// One point of the operation center's throughput graph.
+#[derive(Clone, Copy, Debug)]
+struct GraphPoint {
+    at: Instant,
+    bytes: bool,
+    rate: f64,
+}
+
+/// What the operation center's throughput graph draws: recent total speed of the running jobs.
+#[derive(Clone, Debug)]
+pub(crate) struct TransferGraph {
+    pub(crate) points: Vec<(Instant, f64)>,
+    pub(crate) bytes: bool,
+    pub(crate) current: Option<String>,
 }
 
 pub(crate) struct Job {
@@ -330,8 +367,9 @@ impl Job {
         rate(last.saturating_sub(first), last_at.duration_since(first_at))
     }
 
-    /// Speed: "MB/s" when bytes are known (copy, move), like Explorer, else items per second.
-    pub(crate) fn speed_text(&self) -> Option<String> {
+    /// The job's current transfer rate, while it is actually moving: `None` when queued, paused,
+    /// stopping, verifying or asking. Bytes per second when bytes are known, else items per second.
+    pub(crate) fn speed(&self) -> Option<Speed> {
         if !self.running()
             || self.progress.cancel.load(Ordering::Relaxed)
             || self.progress.pause.is_on()
@@ -343,13 +381,20 @@ impl Job {
             return None;
         }
         if let Some(bytes) = self.byte_rate() {
-            let size = arke_core::format::format_size(bytes.round() as u64);
-            return Some(t!("ops.rate_bytes", size = size).into_owned());
+            return Some(Speed {
+                bytes: true,
+                rate: bytes,
+            });
         }
-        self.rate().map(|rate| {
-            let per_second = rate.round() as usize;
-            tn!("ops.rate", per_second).into_owned()
+        self.rate().map(|rate| Speed {
+            bytes: false,
+            rate,
         })
+    }
+
+    /// Speed: "MB/s" when bytes are known (copy, move), like Explorer, else items per second.
+    pub(crate) fn speed_text(&self) -> Option<String> {
+        self.speed().map(|speed| speed.text())
     }
 
     /// Estimated time left; none while paused. The time spent paused doesn't count (`pace_from`
@@ -566,6 +611,51 @@ struct Detail {
     speed: Option<String>,
 }
 
+/// Total speed of all running jobs: bytes per second if any job reports bytes, otherwise items per
+/// second. Several transfers running together add up into one number for the top bar and graph.
+fn combined_speed(jobs: &[Job]) -> Option<Speed> {
+    let (mut bytes, mut items) = (0., 0.);
+    let (mut any_bytes, mut any_items) = (false, false);
+    for speed in jobs.iter().filter_map(Job::speed) {
+        if speed.bytes {
+            bytes += speed.rate;
+            any_bytes = true;
+        } else {
+            items += speed.rate;
+            any_items = true;
+        }
+    }
+    if any_bytes {
+        Some(Speed {
+            bytes: true,
+            rate: bytes,
+        })
+    } else if any_items {
+        Some(Speed {
+            bytes: false,
+            rate: items,
+        })
+    } else {
+        None
+    }
+}
+
+/// Text for the top bar's operation-center button: the combined speed of all running jobs.
+pub(crate) fn total_speed_text(jobs: &[Job]) -> Option<String> {
+    combined_speed(jobs).map(|speed| speed.text())
+}
+
+/// Combined progress (0..=1) of every running job whose totals are known, for the summary toast.
+pub(crate) fn running_fraction(jobs: &[Job]) -> Option<f32> {
+    let (mut done, mut total) = (0u64, 0u64);
+    for job in jobs.iter().filter(|job| job.running()) {
+        let work = job.progress.work();
+        done = done.saturating_add(work.done_clamped());
+        total = total.saturating_add(work.total);
+    }
+    (total > 0).then(|| (done as f32 / total as f32).clamp(0., 1.))
+}
+
 /// Stand-ins for the name and the count while a title's template is filled in: private-use
 /// characters, which no translation contains, so the text around them can be cut out.
 const NAME_MARK: &str = "\u{e000}";
@@ -709,6 +799,8 @@ pub(crate) fn duration_text(d: Duration) -> String {
 pub(crate) struct OpCenter {
     /// Newest last
     jobs: Vec<Job>,
+    /// Recent total throughput of the running jobs, for the operation center's graph
+    history: VecDeque<GraphPoint>,
     next_id: u64,
     /// The periodic progress task is running
     ticking: bool,
@@ -1349,8 +1441,49 @@ impl OpCenter {
             }
         }
         self.news.progress(&self.jobs, now);
-        self.ticking = self.jobs.iter().any(Job::running);
+        let running = self.jobs.iter().any(Job::running);
+        if running {
+            let speed = combined_speed(&self.jobs);
+            let bytes = speed.map_or_else(
+                || self.history.back().is_some_and(|point| point.bytes),
+                |speed| speed.bytes,
+            );
+            self.history.push_back(GraphPoint {
+                at: now,
+                bytes,
+                rate: speed.map_or(0., |speed| speed.rate),
+            });
+            while self
+                .history
+                .front()
+                .is_some_and(|point| now.duration_since(point.at) > GRAPH_WINDOW)
+            {
+                self.history.pop_front();
+            }
+        } else {
+            self.history.clear();
+        }
+        self.ticking = running;
         self.ticking
+    }
+
+    /// Recent total throughput and current speed for the operation center's graph; `None` when
+    /// nothing is running.
+    pub(crate) fn graph(cx: &App) -> Option<TransferGraph> {
+        let center = cx.try_global::<Self>()?;
+        if !center.jobs.iter().any(Job::running) {
+            return None;
+        }
+        let bytes = center.history.back().is_some_and(|point| point.bytes);
+        Some(TransferGraph {
+            points: center
+                .history
+                .iter()
+                .map(|point| (point.at, point.rate))
+                .collect(),
+            bytes,
+            current: combined_speed(&center.jobs).map(|speed| speed.text()),
+        })
     }
 
     /// Makes every job `by` older than it is (tests).
@@ -1662,6 +1795,67 @@ mod tests {
             None,
             "no movement, no rate of 0/s"
         );
+    }
+
+    /// Several jobs running together add their speeds into the total shown by the top bar and
+    /// graph: bytes per second when any reports bytes, else items per second.
+    #[test]
+    fn parallel_speeds_add_up_for_the_graph() {
+        let now = Instant::now();
+        let start = now.checked_sub(Duration::from_secs(2)).unwrap();
+        let job = |id, bytes| {
+            let progress = Arc::new(OpProgress::default());
+            let mut job = Job {
+                id,
+                verb: "op.copy",
+                subject: None,
+                progress,
+                started: start,
+                state: JobState::Running,
+                undo: None,
+                redo: None,
+                retry: None,
+                admin: None,
+                failures: None,
+                answers: Vec::new(),
+                was_queued: false,
+                pace_from: start,
+                stopping_since: None,
+                paused_at: None,
+                samples: VecDeque::new(),
+            };
+            job.samples.push_back((start, 0, 0));
+            job.samples.push_back((now, 0, bytes));
+            job
+        };
+        let total = combined_speed(&[job(1, 20_000_000), job(2, 30_000_000)]).unwrap();
+        assert!(total.bytes);
+        assert_eq!(total.rate, 25_000_000.);
+        assert_eq!(
+            total_speed_text(&[job(3, 20_000_000), job(4, 30_000_000)]),
+            Some(total.text())
+        );
+        // No bytes reported: item speed adds up too.
+        let items = |id, items: u64| {
+            let mut job = job(id, 0);
+            job.samples.clear();
+            job.samples.push_back((start, 0, 0));
+            job.samples.push_back((now, items, 0));
+            job
+        };
+        let total = combined_speed(&[items(5, 20), items(6, 10)]).unwrap();
+        assert!(!total.bytes);
+        assert_eq!(total.rate, 15.);
+        assert!(total.text().contains("15"));
+
+        // The summary toast adds up progress too: 25% of one job and 75% of another is 50%.
+        let weighed = |id, done| {
+            let job = job(id, 0);
+            job.progress.set_work_total(100, true);
+            job.progress.add_work_done(done);
+            job
+        };
+        assert_eq!(running_fraction(&[weighed(7, 25), weighed(8, 75)]), Some(0.5));
     }
 
     #[test]

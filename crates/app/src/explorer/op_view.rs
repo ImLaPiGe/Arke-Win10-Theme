@@ -13,15 +13,15 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, MouseDownEvent, SharedString, Transformation, Window,
-    anchored, deferred, div, prelude::*, px, radians, svg,
+    AnyElement, Bounds, ClickEvent, Context, MouseDownEvent, PathBuilder, Rgba, SharedString,
+    Transformation, Window, anchored, canvas, deferred, div, point, prelude::*, px, radians, svg,
 };
 
 use super::Explorer;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::click_away;
-use crate::op_center::{JobState, OpCenter, TitleParts};
+use crate::op_center::{JobState, OpCenter, TitleParts, TransferGraph};
 use crate::shell::OpProgress;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
@@ -220,6 +220,7 @@ impl Explorer {
         if jobs.is_empty() {
             return None;
         }
+        let graph = OpCenter::graph(cx);
         // Newest first
         let rows: Vec<Row> = jobs
             .iter()
@@ -266,12 +267,8 @@ impl Explorer {
             t!("ops.center_running", count = running.len()).into_owned()
         };
         let busy = !running.is_empty();
-        // Speed next to the ring (first running job with a known speed)
-        let speed = jobs
-            .iter()
-            .rev()
-            .filter(|job| job.running())
-            .find_map(crate::op_center::Job::speed_text);
+        // Combined speed of every running job next to the ring (several parallel transfers add up)
+        let speed = crate::op_center::total_speed_text(jobs);
         let ring = busy.then(|| self.header_ring(&running, overall, cx));
         let button = button(ring, unseen, open, tip, speed, cx);
         let viewport = window.viewport_size();
@@ -287,7 +284,7 @@ impl Explorer {
                 return Some(button.into_any_element());
             };
             let panel = crate::motion::leave(
-                panel(rows, max_h, cx),
+                panel(rows, graph, max_h, cx),
                 ghost.id("op-center-leave"),
                 0.,
                 -crate::motion::NUDGE,
@@ -299,7 +296,7 @@ impl Explorer {
         });
         let scrim = click_away("op-center-scrim", viewport, close).with_priority(1);
         let panel = crate::motion::appear(
-            panel(rows, max_h, cx),
+            panel(rows, graph, max_h, cx),
             "op-center-appear",
             0.,
             -crate::motion::NUDGE,
@@ -410,6 +407,7 @@ fn button(
 /// so their left and right edges line up.
 fn panel(
     rows: Vec<Row>,
+    graph: Option<TransferGraph>,
     max_h: gpui::Pixels,
     cx: &mut Context<Explorer>,
 ) -> gpui::Stateful<gpui::Div> {
@@ -441,7 +439,133 @@ fn panel(
         .text_color(theme::text())
         .child(header(any_running || paused, paused, any_finished, cx))
         .child(rule("op-center-header-rule".to_owned()).my(theme::s_4()))
+        .children(graph.map(throughput_graph))
         .children(list)
+}
+
+/// The operation center's throughput graph, like the one in Windows' copy dialog: a grid, the
+/// recent total speed as a filled curve, and the current speed at the lower right. Shown while
+/// anything runs; several parallel transfers are added up.
+fn throughput_graph(graph: TransferGraph) -> AnyElement {
+    let TransferGraph {
+        points,
+        bytes,
+        current,
+    } = graph;
+    let plot = canvas(
+        move |bounds, _, _| -> (Bounds<gpui::Pixels>, Vec<(std::time::Instant, f64)>) {
+            (bounds, points)
+        },
+        move |_, (bounds, points), window, _| {
+            paint_transfer_graph(bounds, &points, bytes, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full();
+    div()
+        .debug_selector(|| "op-center-graph".to_owned())
+        .relative()
+        .flex_none()
+        .mx(theme::s_8())
+        .mb(theme::s_8())
+        .h(theme::scaled_px(68.))
+        .rounded(theme::r_4())
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::paper())
+        .overflow_hidden()
+        .child(plot)
+        .children(current.map(|speed| {
+            div()
+                .debug_selector(|| "op-center-graph-speed".to_owned())
+                .absolute()
+                .bottom(theme::s_2())
+                .right(theme::s_6())
+                .px(theme::s_4())
+                .rounded(theme::r_4())
+                .bg(theme::paper())
+                .text_size(theme::fs_11())
+                .text_color(theme::text())
+                .child(speed)
+        }))
+        .into_any_element()
+}
+
+fn paint_transfer_graph(
+    bounds: Bounds<gpui::Pixels>,
+    points: &[(std::time::Instant, f64)],
+    _bytes: bool,
+    window: &mut Window,
+) {
+    let (left, top, width, height) = (
+        bounds.origin.x,
+        bounds.origin.y,
+        bounds.size.width.max(px(1.)),
+        bounds.size.height.max(px(1.)),
+    );
+    // Grid: four rows and eight columns, as Windows 10 draws them.
+    for row in 1..4 {
+        let y = top + height * (row as f32 / 4.);
+        let line = gpui::Bounds::new(point(left, y), gpui::size(width, px(1.)));
+        window.paint_quad(gpui::fill(line, theme::line()));
+    }
+    for col in 1..8 {
+        let x = left + width * (col as f32 / 8.);
+        let line = gpui::Bounds::new(point(x, top), gpui::size(px(1.), height));
+        window.paint_quad(gpui::fill(line, theme::line()));
+    }
+    if points.len() < 2 {
+        return;
+    }
+    let first_at = points[0].0;
+    let last_at = points[points.len() - 1].0;
+    let span = last_at.duration_since(first_at);
+    let start = if span > crate::op_center::GRAPH_WINDOW {
+        last_at
+            .checked_sub(crate::op_center::GRAPH_WINDOW)
+            .unwrap_or(first_at)
+    } else {
+        first_at
+    };
+    let window_secs = crate::op_center::GRAPH_WINDOW.as_secs_f64();
+    let max_rate = points
+        .iter()
+        .map(|(_, rate)| *rate)
+        .fold(0f64, f64::max);
+    let scale = if max_rate > 0. { max_rate * 1.15 } else { 1. };
+    let bottom = top + height;
+    let x_at = |at: std::time::Instant| {
+        let offset = at.duration_since(start).as_secs_f64().clamp(0., window_secs);
+        left + width * (offset / window_secs) as f32
+    };
+    let y_at = |rate: f64| bottom - height * ((rate / scale).clamp(0., 1.) as f32) * 0.92;
+
+    let mut area = PathBuilder::fill();
+    let mut stroke = PathBuilder::stroke(px(1.5));
+    area.move_to(point(x_at(first_at), bottom));
+    for (ix, (at, rate)) in points.iter().enumerate() {
+        let at_pt = point(x_at(*at), y_at(*rate));
+        if ix == 0 {
+            stroke.move_to(at_pt);
+        } else {
+            stroke.line_to(at_pt);
+        }
+        area.line_to(at_pt);
+    }
+    area.line_to(point(x_at(last_at), bottom));
+    area.close();
+    let fill_color = Rgba {
+        a: 0.26,
+        ..theme::signal()
+    };
+    if let Ok(path) = area.build() {
+        window.paint_path(path, fill_color);
+    }
+    if let Ok(path) = stroke.build() {
+        window.paint_path(path, theme::signal());
+    }
 }
 
 /// The title with the queue's buttons. They are always both there, greyed out while they have

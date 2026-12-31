@@ -279,6 +279,42 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// Several operations running together in this tab: one summary card rather than the latest
+    /// job alone, with the combined speed and progress; clicking it opens the operation center.
+    fn multi_op_toast(count: usize, cx: &mut Context<Self>) -> AnyElement {
+        let (speed, fraction, all_paused) = {
+            let jobs = crate::op_center::OpCenter::jobs(cx);
+            let running: Vec<_> = jobs.iter().filter(|job| job.running()).collect();
+            let all_paused = !running.is_empty() && running.iter().all(|job| job.paused());
+            (
+                crate::op_center::total_speed_text(jobs),
+                crate::op_center::running_fraction(jobs),
+                all_paused,
+            )
+        };
+        let progress = match fraction {
+            Some(f) if all_paused => Progress::Paused(Some(f)),
+            Some(f) => Progress::Fraction(f),
+            None => Progress::Indeterminate,
+        };
+        div()
+            .id("toast-ops-open")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.open_ops(cx);
+            }))
+            .child(progress_toast(
+                "toast-ops",
+                Icon::Copy,
+                t!("ops.center_running", count = count).into_owned(),
+                speed,
+                progress,
+                None,
+                Vec::new(),
+            ))
+            .into_any_element()
+    }
+
     /// Short message with Close, plus Undo when it reports an operation that can still be undone.
     fn notice_toast(&self, notice: &str, cx: &mut Context<Self>) -> AnyElement {
         let mut actions: Vec<(_, Listener)> = Vec::new();
@@ -398,7 +434,9 @@ impl Explorer {
                     admin.iter().any(|(_, _, p, _)| Arc::ptr_eq(p, progress))
                 });
             if !own_card && ToastDelays::shown(cx, view, OPS_TOAST) {
-                if let Some((progress, verb)) = &self.running.progress {
+                if self.running.count() > 1 {
+                    toasts.push(Self::multi_op_toast(self.running.count(), cx));
+                } else if let Some((progress, verb)) = &self.running.progress {
                     toasts.push(Self::own_op_toast(progress, verb, cx));
                 } else {
                     toasts.push(toast(

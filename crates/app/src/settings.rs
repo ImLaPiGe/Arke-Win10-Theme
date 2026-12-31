@@ -1164,6 +1164,10 @@ pub(crate) struct Settings {
     /// only opens where the user opens it (#299). Off for new installs, as in File Explorer
     /// (#416); a settings file that stores a value keeps it.
     pub(crate) sidebar_follow: bool,
+    /// Drive rows in This PC show free space on the right and a usage bar under the name, as
+    /// upstream Arke draws them; off (new installs), the rows stay plain, as Explorer's
+    /// navigation pane. Toggled from a drive row's or the sidebar's right-click menu.
+    pub(crate) sidebar_drive_space: bool,
     /// Sidebar sections collapsed to their heading. Before 0.8 only This PC could collapse
     /// (`this_pc_collapsed`, see [`Settings::migrate_this_pc_collapsed`]).
     pub(crate) collapsed_sections: Vec<SidebarSection>,
@@ -1550,6 +1554,7 @@ impl Default for Settings {
             sidebar_peek: false,
             sidebar_peek_edge: false,
             sidebar_follow: false,
+            sidebar_drive_space: false,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             hidden_places: Vec::new(),
@@ -1599,7 +1604,7 @@ impl Default for Settings {
             drag_default: crate::explorer::drop_policy::DragDefault::Explorer,
             confirm_recycle: false,
             warn_extension_change: true,
-            queue_same_drive: true,
+            queue_same_drive: crate::fork_defaults::DEFAULT_QUEUE_SAME_DRIVE,
             verify_copies: false,
             external_copy: String::new(),
             double_click_up: false,
@@ -3033,6 +3038,26 @@ mod tests {
         );
     }
 
+    /// Drive space (free space and usage bar) is off on a fresh install and by default; a stored
+    /// switch is kept either way.
+    #[test]
+    fn sidebar_drive_space_is_off_unless_the_file_says_otherwise() {
+        assert!(!Settings::default().sidebar_drive_space);
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        assert!(!read(b"{}").sidebar_drive_space, "no value stored");
+        assert!(read(br#"{"sidebar_drive_space": true}"#).sidebar_drive_space);
+        assert!(!read(br#"{"sidebar_drive_space": false}"#).sidebar_drive_space);
+        let on = Settings {
+            sidebar_drive_space: true,
+            ..Settings::default()
+        };
+        let bytes = serde_json::to_vec(&on).unwrap();
+        assert!(
+            read(&bytes).sidebar_drive_space,
+            "written, so stored from then on"
+        );
+    }
+
     #[test]
     fn export_and_import_round_trip() {
         let mine = Settings {
@@ -4332,6 +4357,27 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["network_thumbnails"], false);
         assert!(saved["version"].as_u64().unwrap() >= 4);
+    }
+
+    /// Win10 theme fork: large transfers on one drive run together by default; an old file that
+    /// stored upstream's `true` is switched over once, then the Settings switch stays as chosen.
+    #[test]
+    fn parallel_transfers_are_the_default_and_old_files_get_it_once() {
+        let read =
+            |json: &str| parse_settings(json.as_bytes(), Path::new("settings.json")).unwrap();
+        assert!(!Settings::default().queue_same_drive);
+        assert!(!read("{}").queue_same_drive);
+        let old = read(r#"{"version": 4, "queue_same_drive": true}"#);
+        assert!(!old.queue_same_drive, "old default switched off");
+        assert_eq!(old.version, SETTINGS_VERSION);
+        assert!(
+            read(r#"{"version": 5, "queue_same_drive": true}"#).queue_same_drive,
+            "turned back on since: stays on"
+        );
+        assert!(
+            !read(r#"{"version": 5, "queue_same_drive": false}"#).queue_same_drive,
+            "turned off since: stays off"
+        );
     }
 
     /// #2542: a file of 0.14.1 or before with folders opening in Arke and "Keep running" off has it

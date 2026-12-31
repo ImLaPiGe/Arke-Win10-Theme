@@ -736,7 +736,7 @@ impl Sidebar {
             let title = tab.titles.first().cloned().unwrap_or_default();
             // Home, Settings and Recycle Bin use their own page icon.
             let icon = if let Some(icon) = tab.page {
-                super::page_visual(icon)
+                super::page_visual(icon, cx)
             } else {
                 let custom = self.tab_icons(tab, cx).into_iter().next().flatten();
                 Self::tab_icon(tab, 0, custom)

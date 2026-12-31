@@ -29,6 +29,9 @@ pub(crate) const DEFAULT_ACCENT: u32 = 0x0078_d4;
 pub(crate) const DEFAULT_DENSITY: Density = Density::Compact;
 /// File icons new installs open with.
 pub(crate) const DEFAULT_FILE_ICONS: FileIcons = FileIcons::System;
+/// Keep large transfers on the same drive running together instead of taking turns: the fork's
+/// "tasks run at once" default. The switch stays in Settings for anyone who prefers the old line.
+pub(crate) const DEFAULT_QUEUE_SAME_DRIVE: bool = false;
 
 /// Sections in the sidebar's bottom row until the user moves one: the Shelf alone. The Recycle
 /// Bin starts as a row under the favorites ([`crate::layout::foot`]).

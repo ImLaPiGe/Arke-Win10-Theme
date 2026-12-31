@@ -1520,7 +1520,20 @@ impl Sidebar {
         let active = ix == tabs.active;
         let title = tab.titles.get(tab.active_pane).cloned().unwrap_or_default();
         let icon_el = if let Some(page_icon) = tab.page {
-            icon(page_icon, active)
+            if page_icon == Icon::Trash {
+                // The Recycle Bin's tab shows the system's own bin, as the sidebar row does.
+                super::sidebar::recycle_bin_visual(
+                    theme::icon(),
+                    if active {
+                        theme::text()
+                    } else {
+                        theme::text_muted()
+                    },
+                    cx,
+                )
+            } else {
+                icon(page_icon, active)
+            }
         } else {
             // The folder's own icon, as on the tab (#1176).
             let custom = self.tab_icons(tab, cx).get(tab.active_pane).cloned();

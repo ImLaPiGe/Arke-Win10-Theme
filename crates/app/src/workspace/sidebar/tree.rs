@@ -19,7 +19,7 @@ use arke_core::archive_path::{holding_file, in_archive};
 use arke_core::filetype::FileKind;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels,
-    SharedString, div, prelude::*, svg,
+    SharedString, div, prelude::*, relative, svg,
 };
 
 use super::sections::{section_id, section_rule};
@@ -42,10 +42,30 @@ use crate::workspace::{Tooltip, TooltipBelowExt as _, Workspace};
 fn tree_indent() -> gpui::Pixels {
     crate::theme::scaled_px(16.)
 }
+/// Drive usage bar: a hairline under the label, inside the row (a drive's row is a little taller,
+/// so the bar doesn't sit against the next row's label).
+fn usage_bar_h() -> gpui::Pixels {
+    crate::theme::scaled_px(2.)
+}
+
 /// What a row draws beside its name, apart from its indent: the padding at both ends, the chevron,
 /// the icon and the gaps between them.
 fn row_chrome() -> Pixels {
     theme::s_4() * 4. + theme::s_20() + theme::icon() + theme::s_8()
+}
+
+/// How much taller a drive's row is than a folder's when it shows its space: room for the usage
+/// bar under its name. Upstream's compact sidebar row is 24 px; the Win10 fork's compact rows
+/// take the file list's 21 px height (`theme::h_row_side`). A drive row gives those 3 px back,
+/// so with the bar shown it matches upstream's compact 24 + 6 row and leaves the bar a gap
+/// above the next row instead of sitting on the row's bottom edge.
+fn drive_row_extra() -> gpui::Pixels {
+    let compact_trim = if theme::side_row_gap() < gpui::px(1.) {
+        crate::theme::scaled_px(3.)
+    } else {
+        gpui::px(0.)
+    };
+    theme::s_6() + compact_trim
 }
 
 /// What a tree row shows before its name.
@@ -65,12 +85,15 @@ impl From<Option<Icon>> for TreeIcon {
     }
 }
 
-/// What a drive's row keeps of its free space: free and total bytes, for the row's tooltip.
-/// The Win10 theme fork keeps the row plain, as Explorer's navigation pane does (no free-space
-/// text or usage bar on the row).
+/// A drive's free and total bytes, for the row's tooltip, and (when the user turned drive space
+/// on) the free-space text and used share the row draws, as upstream Arke does. Off by default
+/// in the Win10 fork: the row is plain, as in Explorer's navigation pane.
 pub(super) struct DriveSpace {
     /// Free and total bytes, for the row's tooltip.
     bytes: (u64, u64),
+    /// The number on the right and the length of the bar under the name; `None` keeps the row
+    /// plain.
+    shown: Option<(String, f32)>,
 }
 
 /// Subfolders of a tree node; `None` while listing.
@@ -650,6 +673,7 @@ impl Sidebar {
         };
         // A drive: what the number on the right is, as File Explorer's navigation pane tells.
         let space_tip = space.as_ref().map(|s| s.bytes);
+        let space_shown = space.as_ref().and_then(|s| s.shown.clone());
         let indent = tree_indent() * depth as f32;
         // A mapped drive that isn't connected (#1972): its icon has a cross, its name is dimmed, and
         // the words for it are in the tooltip and read out. Only a place can be one.
@@ -690,7 +714,11 @@ impl Sidebar {
                 .when(here, |d| d.aria_selected(true))
                 .when(!leaf, |d| d.aria_expanded(expanded))
                 .relative()
-                .h(theme::h_row_side())
+                .h(if space_shown.is_some() {
+                    theme::h_row_side() + drive_row_extra()
+                } else {
+                    theme::h_row_side()
+                })
                 .flex()
                 .flex_none()
                 .items_center()
@@ -726,7 +754,7 @@ impl Sidebar {
                 })
                 .child(match renaming {
                     Some(input) => crate::place_names::rename_box(input),
-                    None => tree_label(label).into_any_element(),
+                    None => tree_label(label, space_shown).into_any_element(),
                 })
                 // A favorite's own row takes drops where it is drawn in the list
                 // (`Self::pin_list_row`), which knows its place there.
@@ -1064,7 +1092,7 @@ impl Sidebar {
             ))
             .child(match renaming {
                 Some(input) => crate::place_names::rename_box(input),
-                None => tree_label(label).into_any_element(),
+                None => tree_label(label, None).into_any_element(),
             })
             .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
                 // One open per click, however many clicks: a double-click doesn't open it twice.
@@ -1301,10 +1329,28 @@ impl Sidebar {
                 }),
             _ => None,
         };
-        // The free space a drive's row keeps for its tooltip: Explorer's navigation pane shows
-        // no number or bar on the row itself.
-        let space = space.map(|(free, total)| DriveSpace {
-            bytes: (free, total),
+        // Drives get free space on the right and a thin usage bar under the label when the user
+        // turned drive space on; otherwise the row stays plain (the bytes stay for its tooltip).
+        let show_space = SettingsStore::global(cx).read(cx).settings.sidebar_drive_space;
+        let space = space.map(|(free, total)| {
+            let shown = show_space.then(|| {
+                let used = (1. - free as f32 / total as f32).clamp(0., 1.);
+                // Free/total as "17/230 GB": one shared unit keeps the old single-line look
+                // (free text at the right, full-width bar below) while showing both numbers.
+                let free_text = arke_core::format::format_size(free);
+                let total_text = arke_core::format::format_size(total);
+                let text = match (free_text.split_once(' '), total_text.split_once(' ')) {
+                    (Some((free_n, free_u)), Some((total_n, total_u))) if free_u == total_u => {
+                        format!("{free_n}/{total_n} {total_u}")
+                    }
+                    _ => format!("{free_text} / {total_text}"),
+                };
+                (text, used)
+            });
+            DriveSpace {
+                bytes: (free, total),
+                shown,
+            }
         });
         let label = crate::place_names::place_label(
             &SettingsStore::global(cx).read(cx).settings.place_names,
@@ -2039,23 +2085,68 @@ impl Sidebar {
     }
 }
 
-/// Tree row label: the name, a drive's letter kept in view. Plain text, as in Explorer's
-/// navigation pane; a drive's free space is only in its row's tooltip.
-fn tree_label(label: String) -> impl IntoElement {
-    if crate::place_names::letter_suffix(&label).is_none() {
+/// Tree row label. With drive space on, drives add their free space on the right and a usage bar
+/// under both (the row is [`drive_row_extra`] taller for it); with it off the row is plain, as
+/// in Explorer's navigation pane.
+///
+/// The name's line stays centered in the row, on the icon and the chevron as a folder's is, and
+/// the bar hangs just under it: with the name and the bar centered together, the name sat above
+/// the icon's middle and the drives looked out of step with the folders above them. The line is
+/// the tight one, so the bar sits close under the name, and the bar is a hairline (2 px).
+fn tree_label(label: String, space: Option<(String, f32)>) -> impl IntoElement {
+    let Some((free, used)) = space else {
+        // Most rows are folders: one text box, as before. A drive keeps its letter in view.
+        if crate::place_names::letter_suffix(&label).is_none() {
+            return div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .pl(theme::s_4())
+                .child(label);
+        }
         return div()
             .flex_1()
             .min_w_0()
-            .truncate()
             .pl(theme::s_4())
-            .child(label);
-    }
+            .flex()
+            .child(crate::place_names::drive_name(label));
+    };
     div()
         .flex_1()
         .min_w_0()
         .pl(theme::s_4())
+        .relative()
+        .line_height(gpui::relative(theme::LH_TIGHT))
         .flex()
-        .child(crate::place_names::drive_name(label))
+        .items_center()
+        .gap(theme::s_8())
+        .child(crate::place_names::drive_name(label).flex_1())
+        .child(
+            div()
+                .flex_none()
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .child(free),
+        )
+        .child(
+            div()
+                .debug_selector(|| "drive usage bar".to_owned())
+                .absolute()
+                .left(theme::s_4())
+                .right_0()
+                .bottom(-(theme::s_2() + usage_bar_h()))
+                .h(usage_bar_h())
+                .rounded(theme::R_FULL)
+                .bg(theme::line())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(used))
+                        .rounded(theme::R_FULL)
+                        .bg(theme::usage_fill(used)),
+                ),
+        )
 }
 
 /// How the current folder's row looks in the tree, and its tile: the neutral selection.

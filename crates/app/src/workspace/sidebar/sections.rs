@@ -320,6 +320,12 @@ impl Workspace {
             t!("sidebar.follow_folder"),
             SidebarAction::ToggleFollow(follow),
         ));
+        let drive_space =
+            SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.sidebar_drive_space);
+        items.push(row(
+            t!("sidebar.drive_space"),
+            SidebarAction::ToggleDriveSpace(drive_space),
+        ));
         items
     }
 

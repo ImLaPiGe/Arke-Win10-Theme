@@ -220,10 +220,18 @@ struct Ask {
 
 impl Ask {
     /// Dialog title, message and confirm button label.
+    ///
+    /// An empty `items` with `all` on a purge is the whole bin asked for before its list is
+    /// whole: the count isn't known, so the message doesn't give one.
     fn text(&self) -> (String, String, String) {
         let n = self.items.len();
         let count = format_count(n);
         let (title, body, ok) = match (self.job, self.all) {
+            (Job::Purge, true) if n == 0 => (
+                t!("recycle.confirm_empty_title"),
+                t!("recycle.confirm_empty_all"),
+                t!("recycle.empty_bin"),
+            ),
             (Job::Purge, true) => (
                 t!("recycle.confirm_empty_title"),
                 tn!("recycle.confirm_empty", n),
@@ -981,6 +989,13 @@ impl RecycleBin {
         Self::busy(cx).is_none() && self.complete && !self.items.is_empty()
     }
 
+    /// Empty is offered: nothing else runs, and either the whole bin is listed with items in it,
+    /// or the list isn't whole yet. Then Empty doesn't wait for it (nor for the count): the shell
+    /// lists and deletes the bin in the background on its own.
+    fn empty_offered(&self, cx: &App) -> bool {
+        Self::busy(cx).is_none() && (!self.complete || !self.items.is_empty())
+    }
+
     /// Rows in the list: every item, or the ones the filter shows.
     fn row_count(&self) -> usize {
         match &self.shown {
@@ -1181,11 +1196,28 @@ impl RecycleBin {
     }
 
     /// Empty Recycle Bin or Restore all, asked for from outside the page (the sidebar's row
-    /// menu, #679): asks as the page's own buttons do, once the whole bin is listed (those
-    /// buttons wait for it too, since they act on all of it).
+    /// menu, #679): asks as the page's own buttons do, once the whole bin is listed. Empty
+    /// doesn't need the list: the page asks at once, and another page's question first checks
+    /// the bin holds anything (a cheap look) and then asks at once too.
     pub(crate) fn ask_whole(&mut self, job: Job, cx: &mut Context<Self>) {
-        if self.complete {
+        if self.complete || (job == Job::Purge && !self.only_asks) {
             self.ask_all(job, cx);
+        } else if job == Job::Purge {
+            let shell = Arc::clone(&self.shell);
+            let looked =
+                crate::ask::on_thread("recycle-ask-empty", move || shell.recycle_bin_holds_any());
+            cx.spawn(async move |this, cx| {
+                let held = looked.await.unwrap_or(true);
+                let _ = this.update(cx, |this, cx| {
+                    if held {
+                        this.ask_all(Job::Purge, cx);
+                    } else {
+                        let empty: SharedString = t!("recycle.empty").into_owned().into();
+                        cx.emit(RecycleEvent::Asked(Ok(Some(empty))));
+                    }
+                });
+            })
+            .detach();
         } else {
             self.queued_ask = Some(job);
             cx.notify();
@@ -1197,11 +1229,30 @@ impl RecycleBin {
         if self.whole_bin_offered(cx) {
             let all = self.items.iter().map(BinItem::whole).collect();
             self.ask(job, all, true, cx);
+        } else if job == Job::Purge && self.empty_offered(cx) {
+            // The list isn't whole yet: ask without a count and empty the bin in the background.
+            self.ask_purge_unlisted(cx);
         } else if self.only_asks {
             let empty = self.items.is_empty();
             let empty = empty.then(|| t!("recycle.empty").into_owned().into());
             cx.emit(RecycleEvent::Asked(Ok(empty)));
         }
+    }
+
+    /// Asks to empty the whole bin without the page's list (it isn't whole yet): the question
+    /// carries no count, and once answered the shell lists and deletes the bin on its own thread.
+    fn ask_purge_unlisted(&mut self, cx: &mut Context<Self>) {
+        if Self::busy(cx).is_some() || self.ask.is_some() {
+            cx.notify();
+            return;
+        }
+        self.ask_keys.keys.let_go();
+        self.ask = Some(Ask {
+            job: Job::Purge,
+            items: Vec::new(),
+            all: true,
+        });
+        cx.notify();
     }
 
     fn ask_purge_chosen(&mut self, cx: &mut Context<Self>) {
@@ -1232,7 +1283,7 @@ impl RecycleBin {
         match button {
             ConfirmButton::Ok => {
                 if let Some(ask) = self.ask.take() {
-                    self.run(ask.job, ask.items, None, cx);
+                    self.run_ask(ask, cx);
                 }
                 cx.notify();
             }
@@ -1248,9 +1299,19 @@ impl RecycleBin {
     /// deleted item, and its menu holds everything that can be done with one.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ask) = self.ask.take() {
-            self.run(ask.job, ask.items, None, cx);
+            self.run_ask(ask, cx);
         } else {
             self.menu_from_keys(window, cx);
+        }
+    }
+
+    /// Runs what the confirmation asked for: the listed items, or the whole bin without a list
+    /// when an Empty was confirmed before the page finished listing it.
+    fn run_ask(&mut self, ask: Ask, cx: &mut Context<Self>) {
+        if ask.job == Job::Purge && ask.items.is_empty() {
+            self.run_purge_all(cx);
+        } else {
+            self.run(ask.job, ask.items, None, cx);
         }
     }
 
@@ -1376,6 +1437,62 @@ impl RecycleBin {
         })
         .detach();
     }
+
+    /// Empties the whole bin without the page's list, for an Empty asked for before the bin was
+    /// listed (or when it couldn't be): the shell lists the bin on its own thread and deletes
+    /// every item, with progress, Cancel and the operation center as any purge has.
+    fn run_purge_all(&mut self, cx: &mut Context<Self>) {
+        if Self::busy(cx).is_some() {
+            return;
+        }
+        self.notice = None;
+        self.failure = None;
+        self.admin = None;
+        let shell = Arc::clone(&self.shell);
+        let (id, progress) = OpCenter::begin(cx, PURGE_VERB, None);
+        cx.set_global(Running(Some((Job::Purge, Arc::clone(&progress)))));
+        cx.notify();
+        let done = crate::ask::on_thread("recycle-purge-all", move || {
+            shell.recycle_purge_all(&progress)
+        });
+        cx.spawn(async move |this, cx| {
+            let raw = done.await;
+            let stopped = matches!(raw, Some(Err(ShellError::Stopped { .. })));
+            let result: Result<OpOutcome, String> = match raw {
+                Some(result) => result.map_err(|e| e.to_string()),
+                // The thread died without an answer.
+                None => Err(t!("ops.crashed").into_owned()),
+            };
+            // Recorded even if the page was closed meanwhile.
+            cx.update(|cx| {
+                cx.set_global(Running(None));
+                OpCenter::finish(cx, id, PURGE_VERB, &result);
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.notice = emptied_notice(&result, stopped);
+                this.failure_keys.take = result.is_err();
+                this.failure = result.err().map(|why| {
+                    if stopped {
+                        return why.into();
+                    }
+                    t!("ops.failed", op = t!(PURGE_VERB), error = why).into_owned().into()
+                });
+                this.unselect();
+                if this.only_asks {
+                    let said = match this.failure.take() {
+                        Some(why) => Err(why),
+                        None => Ok(this.notice.take()),
+                    };
+                    cx.emit(RecycleEvent::Asked(said));
+                } else {
+                    this.reload(cx);
+                }
+                cx.emit(RecycleEvent::Changed);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 }
 
 /// What the page says once a restore or permanent delete of `count` items ended with `result`:
@@ -1412,6 +1529,19 @@ fn job_notice(
                     .into_owned()
                     .into()
             }),
+    }
+}
+
+/// What the page says once the whole bin was emptied without its list ending with `result`:
+/// emptied, cancelled (`stopped`: after some items failed), or `None` when the failure says it
+/// all (the error toast names what couldn't be deleted).
+fn emptied_notice(result: &Result<OpOutcome, String>, stopped: bool) -> Option<SharedString> {
+    let cancelled = || Some(t!("ops.cancelled", op = t!(PURGE_VERB)).into_owned().into());
+    match result {
+        Ok(OpOutcome::Done) => Some(t!("recycle.emptied").into_owned().into()),
+        Ok(OpOutcome::Cancelled) => cancelled(),
+        Err(_) if stopped => cancelled(),
+        Err(_) => None,
     }
 }
 
@@ -1813,6 +1943,8 @@ impl RecycleBin {
         let idle = Self::busy(cx).is_none();
         let some = idle && !self.selection.is_empty();
         let any = self.whole_bin_offered(cx);
+        // Empty is offered before the list is whole too: it then runs on its own in the background.
+        let empty = self.empty_offered(cx);
         div()
             .id("recycle-commands")
             .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
@@ -1893,10 +2025,10 @@ impl RecycleBin {
                     "recycle-empty",
                     Icon::Trash,
                     t!("recycle.empty_bin"),
-                    any,
+                    empty,
                     true,
                 )
-                .when(any, |d| {
+                .when(empty, |d| {
                     d.toolbar_button(
                         "recycle-empty",
                         cx.listener(|this, _: &ClickEvent, _, cx| {
