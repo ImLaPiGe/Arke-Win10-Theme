@@ -5,6 +5,8 @@
 <p align="center"><b>给 Arke 换上 Windows 10 文件资源管理器的外观</b><br>
 社区 Fork，基于 <a href="https://github.com/Koimsurai/Arke">Koimsurai/Arke</a> 0.15.2（<code>a49b6f81</code>）开发，不是原版 Arke</p>
 
+Arke-Win10-Theme 是一个把 [Arke](https://github.com/Koimsurai/Arke) 改造成 Windows 10 文件资源管理器观感的社区分支：保留 Arke 的标签页、工作区、搜索、预览、云与网络位置能力，同时提供 Win10 风格的平面界面、紧凑布局、系统图标和更贴近资源管理器的默认交互。
+
 <p align="center">
   <a href="https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.2-win10.1"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Arke--Win10--Theme.exe-c2410c" alt="下载 Arke-Win10-Theme.exe"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
@@ -27,9 +29,18 @@
 
 ## 下载
 
+**当前版本：`0.15.2-win10.1`** · [更新日志](release-notes-win10-theme-0.15.2-win10.1.md) · [English release notes](release-notes-win10-theme-0.15.2-win10.1.en.md)
+
 **[⬇ Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.2-win10.1)**（0.15.2-win10.1，约 56 MB，59,203,200 字节，单文件绿色版）
 
-双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
+支持 Windows 10 / 11，双击即可运行，不依赖 Rust 环境。首次运行会在 `%APPDATA%\Arke` 生成配置，和原版 Arke 是同一个目录，如同时使用建议先备份。
+
+## 0.15.2-win10.1 更新亮点
+
+- **同步上游 Arke 0.15.2**：合入回收站、搜索、预览、标签页、右键菜单与网络位置等上游改进。
+- **多任务并行传输**：同一磁盘的复制 / 移动默认并行执行；操作中心新增 30 秒吞吐曲线，顶栏与底部消息泡显示合计速度和综合进度。
+- **侧栏磁盘容量右键切换**：默认保持纯文本盘符，右键可开启「剩余 / 总容量」文字与整行全宽用量条。
+- **回收站与文件夹预览修复**：支持列表加载中清空回收站、Win 风格空 / 满图标；修复文件夹预览顺序、双图裁剪与异常尺寸校验问题。
 
 ## 和原版 Arke 的区别
 
@@ -59,15 +70,15 @@ Arke 和本分支共享同一套核心功能与大部分上游能力；下表只
 | 构建 | 调试版控制台 | 显示 | `windowed` 调试版不显示 | 使用 Windows 子系统 |
 | 构建 | 着色器查找 | `CARGO_MANIFEST_DIR` | 额外回退到可执行文件所在目录树 | 移动构建目录后仍能加载 `shaders.hlsl` |
 
-- **Win10 风格浏览页与侧边栏**：平面纸面底色、24px 浅灰列头、紧凑行高、整行蓝色选中、方形圆角与 Win10 蓝悬停；明暗主题自适应，新侧边栏同样适配。
-- **多任务并行传输**：默认允许同一磁盘的多个复制 / 移动同时进行，操作中心显示最近 30 秒吞吐曲线，顶栏与底部消息泡显示合计速度和综合进度；可在设置恢复「同一个磁盘一次只做一项任务」。
-- **侧栏磁盘容量右键切换**：磁盘行默认纯文本；在磁盘行、侧栏空白或分组标题右键开启后，显示「剩余 / 总容量」单行文字与整行全宽用量条。
-- **默认使用 Windows 系统图标**：文件、文件夹、磁盘和快捷方式默认取自 Windows Shell 原生图标，有缩略图时缩略图优先；可在设置「外观 › 文件图标」切回 Arke 图标。
-- **按文件夹分组显示**：分组开关只影响当前文件夹并自动记住，默认不分组；支持选择分组依据列、文件夹独立成组以及「同时应用到子文件夹」。
-- **回收站响应修复**：部分删除失败时的计数和「以管理员身份继续」筛选都在后台线程完成，大目录下不再卡住窗口。
-- **调试构建**：`windowed` 调试版不弹出命令行窗口。
-- **系统文件夹预览**：默认的系统图标模式下，文件夹图标直接显示照片缩略图或文件类型图标，支持 HEIC、AVIF、JPEG XL、JXR 与相机 RAW。
-- **继承上游 0.15.2 的新能力**：标签、工作区、收藏夹分组/Shelf、自定义右键命令、欢迎页、压缩包当文件夹、便携设备/FTP 等。
+## 主要特性
+
+- **Win10 风格界面**：平面纸面底色、24px 浅灰列头、紧凑行高（侧栏 21px）、整行蓝色选中与 Win10 蓝悬停，明暗主题自适应。
+- **多任务并行传输**：默认允许同一磁盘上的多个复制 / 移动同时运行；操作中心显示最近 30 秒吞吐曲线，顶栏与底部消息泡汇总所有运行中任务的合计速度和综合进度。可在设置中恢复「同一个磁盘一次只做一项任务」。
+- **侧栏磁盘容量**：磁盘行默认保持纯文本；在磁盘行、侧栏空白或分组标题右键选择「显示磁盘可用空间和用量条」后，显示「剩余 / 总容量」单行文字与整行全宽用量条。
+- **系统图标与文件夹预览**：默认使用 Windows Shell 图标，支持缩略图优先与 CLSID 位置；系统图标模式下文件夹预览直接显示照片或类型图标，支持 HEIC、AVIF、JPEG XL、JXR（含 `.wdp`）和相机 RAW。
+- **回收站体验**：列表尚未统计完成时也可清空回收站（后台枚举并清理，保留进度和取消）；回收站图标跟随系统空 / 满状态；部分删除失败统计与管理员筛选不阻塞界面，连续失败 8 项结束本批，取消立即停止。
+- **按文件夹分组**：分组开关只影响当前文件夹并自动记住，默认不分组；支持选择分组依据列、文件夹独立成组和「同时应用到子文件夹」。
+- **继承上游 0.15.2 能力**：标签页、工作区、收藏夹分组 / Shelf、自定义右键命令、欢迎页、压缩包当文件夹、便携设备 / FTP，以及上游 0.15.2 对回收站、搜索、预览、右键菜单和网络位置的改进。
 
 ## 从源码构建
 
@@ -91,7 +102,32 @@ cargo build -p arke-app --features windowed --release
 
 **A community fork of [Arke](https://github.com/Koimsurai/Arke) that gives it the look and feel of Windows 10 File Explorer — not the original Arke.** Based on upstream Arke 0.15.2 (`a49b6f81`).
 
+Arke-Win10-Theme is a community fork that gives [Arke](https://github.com/Koimsurai/Arke) the look and feel of Windows 10 File Explorer. It keeps Arke's tabs, workspaces, search, previews, cloud and network locations, while providing a flat Win10-style interface, compact layout, native system icons, and Explorer-like default interactions.
+
+## Download
+
+**Current release: `0.15.2-win10.1`** · [Release notes](release-notes-win10-theme-0.15.2-win10.1.en.md) · [中文发布说明](release-notes-win10-theme-0.15.2-win10.1.md)
+
 [⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.2-win10.1) (0.15.2-win10.1, about 56 MB, 59,203,200 bytes, single portable exe, no Rust needed).
+
+Supports Windows 10 / 11. Double-click to run; no Rust toolchain is required. Configuration is stored in `%APPDATA%\Arke`, the same directory used by upstream Arke, so back it up first if you plan to use both.
+
+## Highlights in 0.15.2-win10.1
+
+- **Synced upstream Arke 0.15.2**: brings upstream improvements across the Recycle Bin, search, previews, tabs, context menus, and network locations.
+- **Parallel multi-task transfers**: copies and moves on the same drive run in parallel by default; the operation center adds a 30-second throughput graph, while the top bar and bottom toast show combined speed and overall progress.
+- **Right-click toggle for sidebar drive space**: drive rows stay text-only by default; right-click to enable a single-line free/total capacity label with a full-width usage bar.
+- **Recycle Bin and folder-preview fixes**: empty the bin while its list is still loading, system-style empty/full icons, plus fixes for folder-preview ordering, two-sheet clipping, and bounds validation.
+
+## Main features
+
+- **Win10-style interface**: flat paper surface, 24px light-grey column headers, compact rows (21px sidebar rows), full-row blue selection and Win10 blue hover; light/dark aware.
+- **Parallel multi-task transfers**: multiple copies or moves on the same drive can run at the same time by default; the operation center shows a 30-second rolling throughput graph, and the top bar and bottom toast summarize combined speed and overall progress. Re-enable "One task at a time on the same drive" in Settings if preferred.
+- **Sidebar drive space**: drive rows stay text-only by default; choose "Show drive space and usage bar" from the right-click menu on a drive row, sidebar empty space, or section header to show single-line free/total capacity and a full-width usage bar.
+- **Native system icons and folder previews**: Windows Shell icons are used by default, with thumbnail priority and CLSID places; in System icons mode, folder previews show photos or file-type icons, including HEIC, AVIF, JPEG XL, JXR (including `.wdp`) and camera RAW.
+- **Recycle Bin experience**: the bin can be emptied before its list finishes loading (background enumeration and purge with progress and cancel); empty/full icons follow the system state; partial-failure tally and admin filtering do not block the UI, a batch ends after 8 consecutive failures, and cancel stops immediately.
+- **Per-folder grouping**: the grouping switch applies only to the current folder and is remembered, off by default; choose the grouping column, keep folders in their own group, and apply to subfolders.
+- **Inherits upstream 0.15.2 capabilities**: tabs, workspaces, favorite groups / Shelf, custom context-menu commands, the welcome page, archives as folders, portable devices / FTP, plus upstream 0.15.2 improvements to the Recycle Bin, search, previews, context menus, and network locations.
 
 ## What changed
 
@@ -120,16 +156,6 @@ Arke and this fork share the same core features and most upstream capabilities. 
 | Recycle Bin | Permanent-delete failure handling | Existing per-item handling | Ends the batch after 8 consecutive failures; cancel stops immediately | Failure tally and admin filter run on a background thread |
 | Build | Debug console | Shown | Hidden in `windowed` debug builds | Uses the Windows subsystem |
 | Build | Shader lookup | `CARGO_MANIFEST_DIR` | Also falls back to the executable-relative tree | Still finds `shaders.hlsl` after moving the build tree |
-
-- **Win10-style browse pane and sidebar**: flat paper surface, 24px light-grey column headers, compact rows, full-row blue selection, square corners and Win10 blue hover; light/dark aware and adapted to the new sidebar.
-- **Parallel multi-task transfers**: copies and moves on the same drive can run at the same time by default; the operation center shows a 30-second throughput graph, and the top bar and bottom toast show combined speed and overall progress. Re-enable "One task at a time on the same drive" in Settings if preferred.
-- **Sidebar drive space right-click toggle**: drive rows stay text-only by default; right-click a drive row, sidebar empty space, or section header to enable a single-line free/total capacity label with a full-width usage bar.
-- **Native Windows icons by default**: files, folders, drives and shortcuts use Windows Shell icons with thumbnails taking priority; switch back to Arke icons in Settings › Appearance › File icons.
-- **Per-folder grouping**: the grouping switch applies only to the current folder and is remembered; off by default. Choose the grouping column, keep folders in their own group, and apply it to subfolders.
-- **Recycle Bin responsiveness**: the partly-failed purge tally and the "continue as administrator" filter run off the UI thread.
-- **Debug builds**: `windowed` debug builds open no console window.
-- **System folder previews**: in the default System icons mode, Windows folder icons show photo thumbnails or a file-type icon, including HEIC, AVIF, JPEG XL, JXR and camera RAW.
-- **Inherits upstream 0.15.2 features**: tags, workspaces, favorite groups and the Shelf, custom context-menu commands, the welcome page, archives as folders, portable devices/FTP and more.
 
 ## Build from source
 
