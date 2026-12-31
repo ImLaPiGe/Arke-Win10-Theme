@@ -33,6 +33,31 @@
 
 ## 和原版 Arke 的区别
 
+Arke 和本分支共享同一套核心功能与大部分上游能力；下表只整理默认外观和交互上的差异，方便按个人偏好选择，没有优劣之分。
+
+| 分类 | 项目 | Arke | Arke-Win10-Theme | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| 定位 | 项目定位 | 原版 Arke | 社区主题分支 | 基于上游 Arke 的 Windows 10 资源管理器风格主题，核心功能仍来自上游 |
+| 视觉 | 默认主题 | Arke 原版配色 | Windows 10 资源管理器风格 | 平面纸面底色、24px 浅灰列头、紧凑行高、整行方形选中；明暗主题均适配 |
+| 视觉 | 默认强调色 | Arke 橙 | Win10 蓝 `#0078D4` | 可在设置中调整 |
+| 视觉 | 默认密度 | 标准密度 | 紧凑密度 | 紧凑模式下侧栏行与文件列表同高（21px）、行距 0，可切换 |
+| 侧栏 | 收藏夹默认布局 | 磁贴 / 分组卡片 | 紧凑列表行 | 可切回磁贴 / 分组 |
+| 侧栏 | 回收站入口 | 侧栏底部栏 | 收藏夹下方列表行 | 带图标和文字，底部栏保留 Shelf |
+| 侧栏 | 分组标题 | Arke 风格 | 浅灰底条 + 粗体 | 文件列表分组标题采用 `今天 (6)` 格式 |
+| 侧栏 | 网络与标签页分隔线 | 静态显示 | 静止时隐藏 | 悬停 / 拖动时显示 |
+| 侧栏 | 磁盘容量 | 默认显示容量文字与用量条 | 默认纯文本，右键可开启 | 开启后显示剩余 / 总容量和整行用量条，快满时变红；关闭时信息保留在悬停提示 |
+| 文件列表 | 列头 | 30px | 24px 浅灰列头 | 排序列头不加粗 |
+| 图标 | 默认文件图标 | Arke 图标（可切系统图标） | Windows 系统图标（可切 Arke 图标） | 支持缩略图优先、Shell 原生图标与 CLSID 位置 |
+| 预览 | 文件夹预览 | 使用 Arke 图标 | 系统图标模式下显示照片 / 类型预览 | 按名称顺序取前两个可见文件；缩略图失败回退类型图标；支持 HEIC、AVIF、JPEG XL、JXR（含 `.wdp`）与相机 RAW |
+| 预览 | JPEG XR 预览 | 原有格式支持 | 额外支持系统 JPEG XR 解码 | 适用于 `.jxr` / `.wdp` |
+| 分组 | 分组显示 | 由原有选项控制 | 按文件夹记忆，默认不分组 | 沿用上游 Group by、文件夹独立成组与应用到子文件夹；状态保存在 `folder_views.json`，开关只影响当前文件夹 |
+| 欢迎页 | 首次引导预览 | Arke 原版风格 | Win10 配色与布局 | 白底列表、灰色导航、蓝色选中、列表行收藏夹和回收站 |
+| 回收站 | 列表加载中清空 | 等待数量统计完成 | 数量统计完成前即可清空 | 后台枚举后清理，确认框使用无数量文案，保留进度和取消 |
+| 回收站 | 空 / 满图标 | Arke 图标 | Windows 系统风格图标 | 侧栏、标签、拖拽幽灵和折叠栏一致，状态跟随系统 |
+| 回收站 | 永久删除失败处理 | 原有逐项处理 | 连续失败达 8 项结束本批，取消立即停止 | 失败计数与管理员筛选在后台线程完成 |
+| 构建 | 调试版控制台 | 显示 | `windowed` 调试版不显示 | 使用 Windows 子系统 |
+| 构建 | 着色器查找 | `CARGO_MANIFEST_DIR` | 额外回退到可执行文件所在目录树 | 移动构建目录后仍能加载 `shaders.hlsl` |
+
 - **Win10 风格浏览页与侧边栏**：平面纸面底色、24px 浅灰列头、紧凑行高、整行蓝色选中、方形圆角与 Win10 蓝悬停；明暗主题自适应，新侧边栏同样适配。
 - **默认使用 Windows 系统图标**：文件、文件夹、磁盘和快捷方式默认取自 Windows Shell 原生图标，有缩略图时缩略图优先；可在设置「外观 › 文件图标」切回 Arke 图标。
 - **按文件夹分组显示**：分组开关只影响当前文件夹并自动记住，默认不分组；支持选择分组依据列、文件夹独立成组以及「同时应用到子文件夹」。
@@ -66,6 +91,31 @@ cargo build -p arke-app --features windowed --release
 [⬇ Download Arke-Win10-Theme.exe](https://github.com/ImLaPiGe/Arke-Win10-Theme/releases/tag/v0.15.1-win10.1) (0.15.1, about 56 MB, 59,189,703 bytes, single portable exe, no Rust needed).
 
 ## What changed
+
+Arke and this fork share the same core features and most upstream capabilities. The table below only lists differences in default appearance and interaction to help you choose by preference; neither is presented as better.
+
+| Category | Item | Arke | Arke-Win10-Theme | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Positioning | Project | Original Arke | Community theme fork | A Windows 10 File Explorer-themed fork of upstream Arke; core functionality still comes from upstream |
+| Visuals | Default theme | Original Arke palette | Windows 10 File Explorer style | Flat paper surface, 24px light-grey column headers, compact rows, full-row square selection; light/dark aware |
+| Visuals | Default accent | Arke orange | Win10 blue `#0078D4` | Adjustable in settings |
+| Visuals | Default density | Standard | Compact | Sidebar rows match the file list (21px) with row gap 0; switchable |
+| Sidebar | Favorites default layout | Tiles / grouped cards | Compact list rows | Can switch back to tiles / groups |
+| Sidebar | Recycle Bin entry | Sidebar bottom bar | List row under Favorites | Labelled row with icon; the bottom bar keeps the Shelf |
+| Sidebar | Section headers | Arke style | Light-grey band + bold text | File-list group headings use the `Today (6)` format |
+| Sidebar | Network/Tabs divider | Always shown | Hidden at rest | Appears on hover/drag |
+| Sidebar | Disk usage | Capacity text and usage bar shown by default | Text-only by default; right-click to enable | When enabled, shows free/total capacity and a full-width usage bar, turning red when nearly full; when hidden, details remain in the tooltip |
+| File list | Column header | 30px | 24px light-grey header | Sorted column header is not bold |
+| Icons | Default file icons | Arke icons (system icons optional) | Windows system icons (Arke icons optional) | Thumbnail priority, native Shell icons and CLSID places supported |
+| Previews | Folder previews | Uses Arke folder icons | Photo/file-type previews in System icons mode | First two visible files in name order; type-icon fallback when a thumbnail fails; HEIC, AVIF, JPEG XL, JXR (including `.wdp`) and camera RAW supported |
+| Previews | JPEG XR previews | Existing format support | Additional system JPEG XR decoding | For `.jxr` / `.wdp` |
+| Grouping | Grouping | Controlled by the existing grouping options | Remembered per folder, off by default | Uses upstream Group by, folder-only group and apply-to-subfolders; state stored in `folder_views.json`; the switch affects only the current folder |
+| Welcome page | First-run preview | Original Arke style | Win10 palette and layout | White list, grey navigation, blue selection, list-row Favorites and Recycle Bin |
+| Recycle Bin | Empty while loading | Waits for the item count to finish | Can empty before the count finishes | Background enumeration then purge; no-count confirmation; progress and cancel preserved |
+| Recycle Bin | Empty/full icon | Arke icon | Windows system-style icon | Consistent across sidebar, tabs, drag ghost and collapsed rail; follows the system state |
+| Recycle Bin | Permanent-delete failure handling | Existing per-item handling | Ends the batch after 8 consecutive failures; cancel stops immediately | Failure tally and admin filter run on a background thread |
+| Build | Debug console | Shown | Hidden in `windowed` debug builds | Uses the Windows subsystem |
+| Build | Shader lookup | `CARGO_MANIFEST_DIR` | Also falls back to the executable-relative tree | Still finds `shaders.hlsl` after moving the build tree |
 
 - **Win10-style browse pane and sidebar**: flat paper surface, 24px light-grey column headers, compact rows, full-row blue selection, square corners and Win10 blue hover; light/dark aware and adapted to the new sidebar.
 - **Native Windows icons by default**: files, folders, drives and shortcuts use Windows Shell icons with thumbnails taking priority; switch back to Arke icons in Settings › Appearance › File icons.
