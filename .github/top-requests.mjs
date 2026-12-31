@@ -130,8 +130,11 @@ async function load(repo) {
 async function main() {
   const repo = process.env.GITHUB_REPOSITORY;
   const ranked = rank(await load(repo));
-  // An empty list means something went wrong reading, not that nobody wants anything.
-  if (ranked.length === 0) throw new Error('no request has enough votes; leaving the issue as it is');
+  // No request has reached the vote threshold: leave the pinned issue untouched and finish quietly.
+  if (ranked.length === 0) {
+    console.log('no request has enough votes; leaving the issue as it is');
+    return;
+  }
   const body = render(ranked, new Date().toISOString().slice(0, 10));
   console.log(body);
   if (process.env.DRY_RUN === 'true') return;
