@@ -33,32 +33,30 @@
 
 ## 和原版 Arke 的区别
 
-| 分类 | 对比项 | Arke | Arke-Win10-Theme | 说明 |
-| :--- | :--- | :---: | :---: | :--- |
-| 视觉 | 原版 Arke 界面 | ✓ | ✗ | 保留 Arke 原版视觉与橙色强调色 |
-| 视觉 | Windows 10 资源管理器外观 | ✗ | ✓ | 平面纸面底色、24px 浅灰列头、紧凑行高、整行方形蓝色选中、Win10 蓝悬停；预览窗格和状态条同步扁平化；明暗主题自适应 |
-| 视觉 | 默认 Win10 蓝强调色 | ✗ | ✓ | 默认强调色 `#0078D4`，选中、按钮、提示色统一（上游默认 Arke 橙） |
-| 视觉 | 默认紧凑密度 | ✗ | ✓ | 首次启动即紧凑模式：侧栏行高与文件列表一致（21px）、行距 0，侧栏行与文件行等高 |
-| 侧栏 | 收藏夹默认布局 | ✗ | ✓ | 默认改为紧凑列表行，仍可手动切回磁贴 / 分组 |
-| 侧栏 | 回收站位置 | ✗ | ✓ | 回收站作为带图标和文字的列表行放在收藏夹下方，底部仅保留 Shelf |
-| 侧栏 | 分组标题样式 | ✗ | ✓ | 侧栏分组标题为浅灰底条 + 粗体；文件列表分组标题为 `今天 (6)` 写法 |
-| 侧栏 | 网络与标签页分隔线 | ✗ | ✓ | 去掉网络与「标签页」之间的静止分隔线，悬停 / 拖动时仍显示 |
-| 侧栏 | 磁盘容量默认显示 / 右键开关 | ✗ | ✓ | 上游 Arke 常驻显示容量；本 Fork 默认纯文本，右键磁盘行可开启剩余 / 总容量 + 整行全宽用量条，快满时变红，关闭后信息保留在悬停提示 |
-| 文件列表 | Windows 10 分组标题格式 | ✗ | ✓ | 数量放在括号内、同字号、常规字重；折叠箭头默认隐藏，悬停或折叠时显示 |
-| 文件列表 | 排序列头样式 | ✗ | ✓ | 排序列头不加粗 |
-| 图标 | 默认启用 Windows 系统图标 | ✗ | ✓ | 文件、文件夹、磁盘、快捷方式默认使用 Windows Shell 原生图标（含 CLSID 位置），有缩略图时优先；可切回 Arke 图标 |
-| 预览 | 系统图标模式下的文件夹预览 | ✗ | ✓ | 默认系统图标模式下，把照片缩略图或文件类型图标合成到 Windows 文件夹图标：按名称顺序取前两个可见文件，文件缩略图失败时回退类型图标，只有子目录时显示 Windows 通用文件夹缩略图 |
-| 预览 | 图片格式支持 | ✗ | ✓ | 系统文件夹预览支持 HEIC、AVIF、JPEG XL、JXR（含旧 `.wdp`）与相机 RAW；通用图片预览补充 JPEG XR 系统解码 |
-| 分组 | 每文件夹独立分组并记忆 | ✗ | ✓ | 分组开关只影响当前文件夹，状态保存在 `folder_views.json` 并自动记住；未设置的文件夹默认不分组 |
-| 分组 | 分组维度扩展 | ✗ | ✓ | 支持按列选择分组依据（Group by）、文件夹单独成组、同时应用到子文件夹 |
-| 欢迎页 | 首次引导预览 | ✗ | ✓ | 引导预览窗口套用 Win10 配色与布局：白底列表、灰色导航栏、蓝色选中、横排收藏夹行和回收站行 |
-| 回收站 | 列表加载中也能清空 | ✗ | ✓ | 项目数量尚未列完即可直接清空；后台线程自行枚举桶再清理，确认框使用无数量文案，进度与取消保留；侧栏右键清空同样支持 |
-| 回收站 | Win 风格空 / 满图标 | ✗ | ✓ | 侧栏、顶部标签、拖拽幽灵和折叠栏统一使用系统原生风格回收站图标，空 / 满状态跟随系统 |
-| 回收站 | 腾空间卡死修复 | ✗ | ✓ | 回收站超限清旧项时，连续多项删除失败即放弃本批次腾空间（`MAX_FAILED_STREAK = 8`）；点取消立即停止，不再为每个失败项等待重试 |
-| 回收站 | 部分失败计数 / 权限筛选后台化 | ✗ | ✓ | 永久删除部分失败时的计数和「以管理员身份继续」筛选移出 UI 线程，并优化路径匹配；大回收站不再卡住窗口 |
-| 构建 | windowed 调试版不弹命令行 | ✗ | ✓ | `windowed` feature 下调试构建也使用 Windows 子系统，双击启动无控制台窗口 |
-| 构建 | 移动构建目录后仍能找到着色器 | ✗ | ✓ | 调试构建先查原 `CARGO_MANIFEST_DIR`，再沿可执行文件所在目录树回退查找 `shaders.hlsl` |
-| 继承 | 标签 / 工作区 / 收藏夹分组 / Shelf / 自定义右键命令 / 欢迎页 / 压缩包当文件夹 / 便携设备 / FTP / 列视图 | ✓ | ✓ | 继承上游 Arke 0.15.x 能力 |
+Arke 和本分支共享同一套核心功能与大部分上游能力；下表只整理默认外观和交互上的差异，方便按个人偏好选择，没有优劣之分。
+
+| 分类 | 项目 | Arke | Arke-Win10-Theme | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| 定位 | 项目定位 | 原版 Arke | 社区主题分支 | 基于上游 Arke 的 Windows 10 资源管理器风格主题，核心功能仍来自上游 |
+| 视觉 | 默认主题 | Arke 原版配色 | Windows 10 资源管理器风格 | 平面纸面底色、24px 浅灰列头、紧凑行高、整行方形选中；明暗主题均适配 |
+| 视觉 | 默认强调色 | Arke 橙 | Win10 蓝 `#0078D4` | 可在设置中调整 |
+| 视觉 | 默认密度 | 标准密度 | 紧凑密度 | 紧凑模式下侧栏行与文件列表同高（21px）、行距 0，可切换 |
+| 侧栏 | 收藏夹默认布局 | 磁贴 / 分组卡片 | 紧凑列表行 | 可切回磁贴 / 分组 |
+| 侧栏 | 回收站入口 | 侧栏底部栏 | 收藏夹下方列表行 | 带图标和文字，底部栏保留 Shelf |
+| 侧栏 | 分组标题 | Arke 风格 | 浅灰底条 + 粗体 | 文件列表分组标题采用 `今天 (6)` 格式 |
+| 侧栏 | 网络与标签页分隔线 | 静态显示 | 静止时隐藏 | 悬停 / 拖动时显示 |
+| 侧栏 | 磁盘容量 | 默认显示容量文字与用量条 | 默认纯文本，右键可开启 | 开启后显示剩余 / 总容量和整行用量条，快满时变红；关闭时信息保留在悬停提示 |
+| 文件列表 | 列头 | 30px | 24px 浅灰列头 | 排序列头不加粗 |
+| 图标 | 默认文件图标 | Arke 图标（可切系统图标） | Windows 系统图标（可切 Arke 图标） | 支持缩略图优先、Shell 原生图标与 CLSID 位置 |
+| 预览 | 文件夹预览 | 使用 Arke 图标 | 系统图标模式下显示照片 / 类型预览 | 按名称顺序取前两个可见文件；缩略图失败回退类型图标；支持 HEIC、AVIF、JPEG XL、JXR（含 `.wdp`）与相机 RAW |
+| 预览 | JPEG XR 预览 | 原有格式支持 | 额外支持系统 JPEG XR 解码 | 适用于 `.jxr` / `.wdp` |
+| 分组 | 分组显示 | 由原有选项控制 | 按文件夹记忆，默认不分组 | 沿用上游 Group by、文件夹独立成组与应用到子文件夹；状态保存在 `folder_views.json`，开关只影响当前文件夹 |
+| 欢迎页 | 首次引导预览 | Arke 原版风格 | Win10 配色与布局 | 白底列表、灰色导航、蓝色选中、列表行收藏夹和回收站 |
+| 回收站 | 列表加载中清空 | 等待数量统计完成 | 数量统计完成前即可清空 | 后台枚举后清理，确认框使用无数量文案，保留进度和取消 |
+| 回收站 | 空 / 满图标 | Arke 图标 | Windows 系统风格图标 | 侧栏、标签、拖拽幽灵和折叠栏一致，状态跟随系统 |
+| 回收站 | 永久删除失败处理 | 原有逐项处理 | 连续失败达 8 项结束本批，取消立即停止 | 失败计数与管理员筛选在后台线程完成 |
+| 构建 | 调试版控制台 | 显示 | `windowed` 调试版不显示 | 使用 Windows 子系统 |
+| 构建 | 着色器查找 | `CARGO_MANIFEST_DIR` | 额外回退到可执行文件所在目录树 | 移动构建目录后仍能加载 `shaders.hlsl` |
 
 - **Win10 风格浏览页与侧边栏**：平面纸面底色、24px 浅灰列头、紧凑行高、整行蓝色选中、方形圆角与 Win10 蓝悬停；明暗主题自适应，新侧边栏同样适配。
 - **默认使用 Windows 系统图标**：文件、文件夹、磁盘和快捷方式默认取自 Windows Shell 原生图标，有缩略图时缩略图优先；可在设置「外观 › 文件图标」切回 Arke 图标。
@@ -94,32 +92,30 @@ cargo build -p arke-app --features windowed --release
 
 ## What changed
 
-| Category | Feature | Arke | Arke-Win10-Theme | Notes |
-| :--- | :--- | :---: | :---: | :--- |
-| Visuals | Original Arke look | ✓ | ✗ | Keeps the original Arke visuals and orange accent |
-| Visuals | Windows 10 Explorer look | ✗ | ✓ | Flat paper surface, 24px light-grey column headers, compact rows, full-row square blue selection, Win10 blue hover; flattened preview pane and status chip; light/dark aware |
-| Visuals | Win10 blue accent by default | ✗ | ✓ | Default accent `#0078D4`; selection, buttons and hints follow it (upstream defaults to Arke orange) |
-| Visuals | Compact density by default | ✗ | ✓ | New installs open in compact density: sidebar rows match the file list (21px), row gap 0, drive rows match other rows |
-| Sidebar | Favorites default layout | ✗ | ✓ | Compact list rows by default; can still switch back to tiles/groups |
-| Sidebar | Recycle Bin placement | ✗ | ✓ | A labelled row with icon under Favorites; the bottom row keeps only the Shelf |
-| Sidebar | Section header style | ✗ | ✓ | Sidebar headers are a light-grey band with bold text; file-list group headers use the `Today (6)` style |
-| Sidebar | Network/Tabs divider | ✗ | ✓ | Removes the static divider between Network and Tabs; still appears on hover/drag |
-| Sidebar | Disk usage default / right-click toggle | ✗ | ✓ | Upstream Arke always shows capacity; this fork is text-only by default and toggles free/total capacity plus a full-width usage bar from the drive row's context menu; turns red when nearly full; when off, details stay in the tooltip |
-| File list | Windows 10 group heading style | ✗ | ✓ | Count in parentheses, same size, regular weight; collapse arrow hidden until hover or folded |
-| File list | Sorted column header style | ✗ | ✓ | Sorted column headers are not bold |
-| Icons | Native Windows system icons by default | ✗ | ✓ | Files, folders, drives and shortcuts use Windows Shell icons by default (including CLSID places); thumbnails take priority; switch back to Arke icons in settings |
-| Previews | Folder previews in System icons mode | ✗ | ✓ | In the default System icons mode, folder icons show photo thumbnails or file-type icons: first two visible files in Explorer name order, type-icon fallback when a thumbnail fails, Windows generic folder thumbnail for subfolder-only folders |
-| Previews | Image format support | ✗ | ✓ | System folder previews support HEIC, AVIF, JPEG XL, JXR (including legacy `.wdp`) and camera RAW; general previews add JPEG XR via the Windows decoder |
-| Grouping | Per-folder grouping with memory | ✗ | ✓ | The grouping switch affects only the current folder; state is stored in `folder_views.json`; unset folders stay ungrouped by default |
-| Grouping | Extended grouping options | ✗ | ✓ | Choose the grouping column (Group by), keep folders in their own group, and apply grouping to subfolders |
-| Welcome page | First-run preview | ✗ | ✓ | Welcome preview uses the Win10 palette and layout: white list, grey navigation pane, blue selection, list-row favorites and Recycle Bin row |
-| Recycle Bin | Empty while the list is still loading | ✗ | ✓ | Can empty before the item count finishes loading; a background thread enumerates the bin then clears it; no-count confirmation; progress/cancel preserved; sidebar right-click empty works too |
-| Recycle Bin | Windows-style empty/full icon | ✗ | ✓ | Sidebar, top tabs, drag ghost and collapsed rail all use the native-style Recycle Bin icon, following the empty/full state |
-| Recycle Bin | Purge room-making hang fix | ✗ | ✓ | When the bin exceeds its limit, consecutive failed deletions abort the batch (`MAX_FAILED_STREAK = 8`); cancel stops immediately; no per-item retry delay |
-| Recycle Bin | Partial-failure tally / admin filter off UI thread | ✗ | ✓ | Counting partly failed permanent deletes and the "continue as administrator" filter run off the UI thread with faster path matching; large bins no longer freeze the window |
-| Build | No console in windowed debug builds | ✗ | ✓ | The `windowed` feature also uses the Windows subsystem for debug builds, so double-clicking opens no console |
-| Build | Shader lookup after moving the build tree | ✗ | ✓ | Debug builds try `CARGO_MANIFEST_DIR` first, then search executable-relative trees for `shaders.hlsl` |
-| Inherited | Tags / workspaces / favorite groups / Shelf / custom context-menu commands / welcome page / archives as folders / portable devices / FTP / column view | ✓ | ✓ | Inherited from upstream Arke 0.15.x |
+Arke and this fork share the same core features and most upstream capabilities. The table below only lists differences in default appearance and interaction to help you choose by preference; neither is presented as better.
+
+| Category | Item | Arke | Arke-Win10-Theme | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Positioning | Project | Original Arke | Community theme fork | A Windows 10 File Explorer-themed fork of upstream Arke; core functionality still comes from upstream |
+| Visuals | Default theme | Original Arke palette | Windows 10 File Explorer style | Flat paper surface, 24px light-grey column headers, compact rows, full-row square selection; light/dark aware |
+| Visuals | Default accent | Arke orange | Win10 blue `#0078D4` | Adjustable in settings |
+| Visuals | Default density | Standard | Compact | Sidebar rows match the file list (21px) with row gap 0; switchable |
+| Sidebar | Favorites default layout | Tiles / grouped cards | Compact list rows | Can switch back to tiles / groups |
+| Sidebar | Recycle Bin entry | Sidebar bottom bar | List row under Favorites | Labelled row with icon; the bottom bar keeps the Shelf |
+| Sidebar | Section headers | Arke style | Light-grey band + bold text | File-list group headings use the `Today (6)` format |
+| Sidebar | Network/Tabs divider | Always shown | Hidden at rest | Appears on hover/drag |
+| Sidebar | Disk usage | Capacity text and usage bar shown by default | Text-only by default; right-click to enable | When enabled, shows free/total capacity and a full-width usage bar, turning red when nearly full; when hidden, details remain in the tooltip |
+| File list | Column header | 30px | 24px light-grey header | Sorted column header is not bold |
+| Icons | Default file icons | Arke icons (system icons optional) | Windows system icons (Arke icons optional) | Thumbnail priority, native Shell icons and CLSID places supported |
+| Previews | Folder previews | Uses Arke folder icons | Photo/file-type previews in System icons mode | First two visible files in name order; type-icon fallback when a thumbnail fails; HEIC, AVIF, JPEG XL, JXR (including `.wdp`) and camera RAW supported |
+| Previews | JPEG XR previews | Existing format support | Additional system JPEG XR decoding | For `.jxr` / `.wdp` |
+| Grouping | Grouping | Controlled by the existing grouping options | Remembered per folder, off by default | Uses upstream Group by, folder-only group and apply-to-subfolders; state stored in `folder_views.json`; the switch affects only the current folder |
+| Welcome page | First-run preview | Original Arke style | Win10 palette and layout | White list, grey navigation, blue selection, list-row Favorites and Recycle Bin |
+| Recycle Bin | Empty while loading | Waits for the item count to finish | Can empty before the count finishes | Background enumeration then purge; no-count confirmation; progress and cancel preserved |
+| Recycle Bin | Empty/full icon | Arke icon | Windows system-style icon | Consistent across sidebar, tabs, drag ghost and collapsed rail; follows the system state |
+| Recycle Bin | Permanent-delete failure handling | Existing per-item handling | Ends the batch after 8 consecutive failures; cancel stops immediately | Failure tally and admin filter run on a background thread |
+| Build | Debug console | Shown | Hidden in `windowed` debug builds | Uses the Windows subsystem |
+| Build | Shader lookup | `CARGO_MANIFEST_DIR` | Also falls back to the executable-relative tree | Still finds `shaders.hlsl` after moving the build tree |
 
 - **Win10-style browse pane and sidebar**: flat paper surface, 24px light-grey column headers, compact rows, full-row blue selection, square corners and Win10 blue hover; light/dark aware and adapted to the new sidebar.
 - **Native Windows icons by default**: files, folders, drives and shortcuts use Windows Shell icons with thumbnails taking priority; switch back to Arke icons in Settings › Appearance › File icons.
