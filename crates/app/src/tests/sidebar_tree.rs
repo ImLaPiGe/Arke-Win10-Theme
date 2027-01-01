@@ -774,7 +774,12 @@ fn drive_space_is_toggled_from_the_sidebar_menu(cx: &mut TestAppContext) {
     });
     refresh(cx);
     let setting = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.sidebar_drive_space)
+        cx.update(|_, cx| {
+            SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .sidebar_drive_space
+        })
     };
     assert!(!setting(cx), "plain by default");
     assert!(cx.debug_bounds("drive usage bar").is_none(), "no bar");

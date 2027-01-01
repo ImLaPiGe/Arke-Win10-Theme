@@ -78,6 +78,11 @@ fn readmes(root: &Path, found: &mut Vec<String>) {
             ));
         }
     }
+    // This fork ships one bilingual README.md instead of a README per language; there is no
+    // cross-language link line to check when only the fallback README is present.
+    if with_readme.len() < 2 {
+        return;
+    }
     for lang in &with_readme {
         let name = readme_name(lang.code);
         let Ok(text) = read(root, &name) else {
@@ -225,12 +230,14 @@ mod tests {
         assert!(has(".typos.toml: th should be"), "{found:?}");
         assert!(has("language klingon"), "{found:?}");
         // A README whose language line lost its separators.
-        let first = LANGS.iter().find(|lang| lang.readme).unwrap();
-        let name = readme_name(first.code);
-        std::fs::write(dir.path().join(&name), line().replace(" · ", "")).unwrap();
-        let found = problems(dir.path()).unwrap();
-        let has = |start: &str| found.iter().any(|p| p.contains(start));
-        assert!(has(&format!("{name}: the language line")), "{found:?}");
+        if LANGS.iter().filter(|lang| lang.readme).count() > 1 {
+            let first = LANGS.iter().find(|lang| lang.readme).unwrap();
+            let name = readme_name(first.code);
+            std::fs::write(dir.path().join(&name), line().replace(" · ", "")).unwrap();
+            let found = problems(dir.path()).unwrap();
+            let has = |start: &str| found.iter().any(|p| p.contains(start));
+            assert!(has(&format!("{name}: the language line")), "{found:?}");
+        }
         // A README for a language that says it has none.
         if let Some(none) = LANGS.iter().find(|lang| !lang.readme) {
             std::fs::write(dir.path().join(readme_name(none.code)), "x").unwrap();

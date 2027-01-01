@@ -386,10 +386,7 @@ impl Job {
                 rate: bytes,
             });
         }
-        self.rate().map(|rate| Speed {
-            bytes: false,
-            rate,
-        })
+        self.rate().map(|rate| Speed { bytes: false, rate })
     }
 
     /// Speed: "MB/s" when bytes are known (copy, move), like Explorer, else items per second.
@@ -1855,7 +1852,10 @@ mod tests {
             job.progress.add_work_done(done);
             job
         };
-        assert_eq!(running_fraction(&[weighed(7, 25), weighed(8, 75)]), Some(0.5));
+        assert_eq!(
+            running_fraction(&[weighed(7, 25), weighed(8, 75)]),
+            Some(0.5)
+        );
     }
 
     #[test]

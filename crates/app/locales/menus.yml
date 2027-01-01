@@ -5453,3 +5453,21 @@ access.empty_bin:
   uk: О
   sk: V
   cs: V
+access.drive_space:
+  en: "W"
+  zh-TW: "W"
+  zh-CN: "W"
+  de: "Z"
+  es: "Y"
+  pt-BR: "B"
+  ja: "W"
+  ru: "А"
+  fr: "A"
+  ko: "W"
+  th: "W"
+  vi: "Z"
+  it: "B"
+  pl: "I"
+  uk: "К"
+  sk: "M"
+  cs: "V"

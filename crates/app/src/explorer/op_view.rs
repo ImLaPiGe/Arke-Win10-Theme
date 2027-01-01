@@ -530,14 +530,14 @@ fn paint_transfer_graph(
         first_at
     };
     let window_secs = crate::op_center::GRAPH_WINDOW.as_secs_f64();
-    let max_rate = points
-        .iter()
-        .map(|(_, rate)| *rate)
-        .fold(0f64, f64::max);
+    let max_rate = points.iter().map(|(_, rate)| *rate).fold(0f64, f64::max);
     let scale = if max_rate > 0. { max_rate * 1.15 } else { 1. };
     let bottom = top + height;
     let x_at = |at: std::time::Instant| {
-        let offset = at.duration_since(start).as_secs_f64().clamp(0., window_secs);
+        let offset = at
+            .duration_since(start)
+            .as_secs_f64()
+            .clamp(0., window_secs);
         left + width * (offset / window_secs) as f32
     };
     let y_at = |rate: f64| bottom - height * ((rate / scale).clamp(0., 1.) as f32) * 0.92;

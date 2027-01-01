@@ -489,13 +489,18 @@ fn emptying_works_before_the_whole_bin_is_listed(cx: &mut TestAppContext) {
         .collect();
     let (_page, cx) = open_bin_page(cx, &shell);
     wait_screen(cx, "the first batch", |cx| bin_count(cx) == CHUNK as u64);
-    assert!(!offers_restore_all(cx), "Restore all waits for the whole list");
+    assert!(
+        !offers_restore_all(cx),
+        "Restore all waits for the whole list"
+    );
     assert!(
         press(cx, &t!("recycle.empty_bin")),
         "Empty asks before the list is whole"
     );
     answer(cx, true);
-    wait_shell_in(cx, "all items purged", || shell.purged.lock().len() == TOTAL);
+    wait_shell_in(cx, "all items purged", || {
+        shell.purged.lock().len() == TOTAL
+    });
     assert!(
         shell.recycled.lock().is_empty(),
         "the whole bin went, not only the rows shown"
@@ -987,8 +992,14 @@ fn a_big_bin_shows_its_first_items_while_the_rest_is_read(cx: &mut TestAppContex
         tn!("recycle.listing", CHUNK).into_owned(),
         "the rest is still read"
     );
-    assert!(!offers_restore_all(cx), "Restore all waits for the whole bin");
-    assert!(offers_whole_bin(cx), "Empty is offered before the list is whole");
+    assert!(
+        !offers_restore_all(cx),
+        "Restore all waits for the whole bin"
+    );
+    assert!(
+        offers_whole_bin(cx),
+        "Empty is offered before the list is whole"
+    );
 
     // Window activation goes on with the listing running, rather than starting over.
     for _ in 0..3 {
@@ -1059,7 +1070,10 @@ fn a_bin_that_cant_be_listed_says_why_instead_of_loading(cx: &mut TestAppContext
         "the items show, not Loading or the reason"
     );
     assert!(!offers_restore_all(cx), "only part of the bin is listed");
-    assert!(offers_whole_bin(cx), "Empty works before the whole list is in");
+    assert!(
+        offers_whole_bin(cx),
+        "Empty works before the whole list is in"
+    );
 
     // Readable again: the whole bin.
     *shell.recycle_error.lock() = None;

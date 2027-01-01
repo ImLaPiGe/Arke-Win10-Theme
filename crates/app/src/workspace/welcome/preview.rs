@@ -642,20 +642,23 @@ fn details(z: &Zoom, shape: Shape, items: &[Entry]) -> Div {
             // The name's column starts over the names, not over their icons.
             .when(ix == 0, |d| d.pl(z.px(28.)))
     });
-    let rows = ordered(shape, items).into_iter().enumerate().map(|(ix, entry)| {
-        row()
-            .h(z.px(ROW_H))
-            .when(ix == 3, |d| d.bg(theme::selection()))
-            .child(entry_icon(entry, z.px(16.)))
-            .children(columns.iter().enumerate().map(|(col, (_, width, text))| {
-                let color = if col == 0 {
-                    theme::text()
-                } else {
-                    theme::text_muted()
-                };
-                cell(col, *width, text(shape, entry), color)
-            }))
-    });
+    let rows = ordered(shape, items)
+        .into_iter()
+        .enumerate()
+        .map(|(ix, entry)| {
+            row()
+                .h(z.px(ROW_H))
+                .when(ix == 3, |d| d.bg(theme::selection()))
+                .child(entry_icon(entry, z.px(16.)))
+                .children(columns.iter().enumerate().map(|(col, (_, width, text))| {
+                    let color = if col == 0 {
+                        theme::text()
+                    } else {
+                        theme::text_muted()
+                    };
+                    cell(col, *width, text(shape, entry), color)
+                }))
+        });
     div()
         .flex_1()
         .min_h_0()

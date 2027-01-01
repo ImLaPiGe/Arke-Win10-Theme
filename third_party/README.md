@@ -959,6 +959,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   before the app hears that it is no longer the active one, and asked for its bounds then,
   upstream answered with an empty rectangle, which Arke saved as the window's place (#1754).
   Test: `a_destroyed_window_keeps_its_last_placement`.
+- `src/directx_renderer.rs` `shader_resources::shader_source_path` (debug builds): a debug build
+  that was moved after it was built kept looking for `shaders.hlsl` under the build-time
+  `CARGO_MANIFEST_DIR`, so it failed to open a window with `os error 3`. It now also looks beside
+  the running executable's parent directories and in the source tree, as a last resort.
 
 ## accesskit_windows 0.34.0
 

@@ -2024,6 +2024,9 @@ impl Shell for RemoteShell {
     ) -> Result<OpOutcome, ShellError> {
         self.inner.recycle_purge(items, progress)
     }
+    fn recycle_purge_all(&self, progress: &OpProgress) -> Result<OpOutcome, ShellError> {
+        self.inner.recycle_purge_all(progress)
+    }
     fn set_clipboard_files(&self, files: &ClipboardFiles) -> Result<u32, ShellError> {
         let packed: Vec<ArchivePath> = files
             .paths

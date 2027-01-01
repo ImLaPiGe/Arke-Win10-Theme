@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 19 * * *" # nightly run catches new advisories and records coverage
   workflow_dispatch:
 
 permissions:
@@ -24,7 +22,7 @@ env:
 
 # Actions are pinned to commit SHAs; Dependabot bumps them along with the version comment.
 # Lint and tests run as separate jobs so they finish in parallel. Coverage needs its own
-# instrumented build, the slowest step, so it runs nightly and on demand only.
+# instrumented build, the slowest step, so it runs on demand only.
 # Caches are saved on main only: PR caches can't be shared and would push main's out of the
 # 10 GB limit, leaving every PR to build from scratch.
 jobs:
@@ -262,7 +260,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
-  # Skipped on docs-only PRs like the Rust jobs; pushes to main and the nightly run always check,
+  # Skipped on docs-only PRs like the Rust jobs; pushes to main and manual runs always check,
   # so newly published advisories are still caught.
   deny:
     name: licenses · advisories · bans

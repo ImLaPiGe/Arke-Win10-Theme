@@ -52,7 +52,7 @@ const SHEET_A: Sheet = Sheet {
 /// Its quad is (60.7, 39.9), (159, 78), (159, 247), (60.7, 213.4).
 const SHEET_B: Sheet = Sheet {
     inv: [
-        [0.00975289, 0.0, -0.59200032],
+        [0.00975289, 0.0, -0.592_000_3],
         [-0.00219873, 0.00567283, -0.09288328],
         [-0.00025969, 0.0, 1.0],
     ],
@@ -142,6 +142,28 @@ fn straight(p: [f32; 4]) -> [u8; 4] {
     ]
 }
 
+/// One pixel of the folder icon at output pixel `(x, y)`, premultiplied RGBA 0..=255.
+#[inline]
+fn folder_pixel(
+    folder: &Thumbnail,
+    exact: bool,
+    x: usize,
+    y: usize,
+    pixels: usize,
+    side: u32,
+) -> [f32; 4] {
+    if exact {
+        let s = (y * pixels + x) * 4;
+        premul_of(&folder.rgba[s..s + 4])
+    } else {
+        sample(
+            folder,
+            (x as f32 + 0.5) * folder.width as f32 / side as f32 - 0.5,
+            (y as f32 + 0.5) * folder.height as f32 / side as f32 - 0.5,
+        )
+    }
+}
+
 /// `folder` (the system's own folder icon) with `photos` (one or two; the second in front) drawn
 /// on its sheets, its front cover drawn back over their left edge: `side` pixels each way.
 /// `None` for no picture, an unusable one, or a side outside 16..=4096.
@@ -161,7 +183,7 @@ pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) ->
     if !usable(folder) || !photos.iter().all(usable) {
         return None;
     }
-    let size = side as usize;
+    let pixels = side as usize;
     let step = CANVAS / side as f32;
     let exact = folder.width == side && folder.height == side;
     // The second picture's sheet is in front of the first's.
@@ -173,15 +195,14 @@ pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) ->
     let sheets_right = SHEET_A.right.max(SHEET_B.right);
     let sheets_top = SHEET_A.top.min(SHEET_B.top);
     let sheets_bottom = SHEET_A.bottom.max(SHEET_B.bottom);
-    let (fw, fh) = (folder.width as f32, folder.height as f32);
-    let mut out = vec![0u8; size * size * 4];
-    for y in 0..size {
+    let mut out = vec![0u8; pixels * pixels * 4];
+    for y in 0..pixels {
         let cy0 = y as f32 * step;
         let cy1 = cy0 + step;
         // The most the cover reaches over this row: whole pixels left of it are the icon as is.
         let covered = cover_edge(cy0).min(cover_edge(cy1));
-        let y_line = y * size * 4;
-        for x in 0..size {
+        let y_line = y * pixels * 4;
+        for x in 0..pixels {
             let cx0 = x as f32 * step;
             let cx1 = cx0 + step;
             let at = y_line + x * 4;
@@ -192,29 +213,11 @@ pub fn compose_on_folder(folder: &Thumbnail, photos: &[Thumbnail], side: u32) ->
                 || cy1 <= sheets_top
                 || cy0 >= sheets_bottom
             {
-                let p = if exact {
-                    let s = (y * size + x) * 4;
-                    premul_of(&folder.rgba[s..s + 4])
-                } else {
-                    sample(
-                        folder,
-                        (x as f32 + 0.5) * fw / side as f32 - 0.5,
-                        (y as f32 + 0.5) * fh / side as f32 - 0.5,
-                    )
-                };
+                let p = folder_pixel(folder, exact, x, y, pixels, side);
                 out[at..at + 4].copy_from_slice(&straight(p));
                 continue;
             }
-            let base = if exact {
-                let s = (y * size + x) * 4;
-                premul_of(&folder.rgba[s..s + 4])
-            } else {
-                sample(
-                    folder,
-                    (x as f32 + 0.5) * fw / side as f32 - 0.5,
-                    (y as f32 + 0.5) * fh / side as f32 - 0.5,
-                )
-            };
+            let base = folder_pixel(folder, exact, x, y, pixels, side);
             // 2×2 subsamples for smooth sheet and cover edges.
             let mut sum = [0f32; 4];
             for (ox, oy) in [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
@@ -336,12 +339,8 @@ mod tests {
         // Clear of the sheets (top right corner): the icon.
         assert_eq!(pixel(&one, 235, 20), FOLDER);
 
-        let two = compose_on_folder(
-            &folder,
-            &[solid(32, 32, RED), solid(32, 32, GREEN)],
-            256,
-        )
-        .expect("drawn");
+        let two = compose_on_folder(&folder, &[solid(32, 32, RED), solid(32, 32, GREEN)], 256)
+            .expect("drawn");
         // On the second (front, left) sheet: the second picture.
         assert_eq!(pixel(&two, 130, 150), GREEN);
         // Its top-left corner sticks out left of the first sheet's x=77.5: still drawn.
@@ -394,7 +393,8 @@ mod tests {
         let folder = solid(256, 256, FOLDER);
         let photo = solid(64, 64, RED);
         for side in [16, 48, 64, 96] {
-            let icon = compose_on_folder(&folder, &[photo.clone()], side).expect("drawn");
+            let icon =
+                compose_on_folder(&folder, std::slice::from_ref(&photo), side).expect("drawn");
             assert_eq!((icon.width, icon.height), (side, side));
             // Mid height, right of the front cover: the picture, at every size.
             let x = side * 3 / 4;
@@ -405,13 +405,15 @@ mod tests {
         }
         // A folder icon larger than the side is sampled down.
         let big = solid(512, 512, FOLDER);
-        let icon = compose_on_folder(&big, &[photo.clone()], 64).expect("drawn");
+        let icon = compose_on_folder(&big, std::slice::from_ref(&photo), 64).expect("drawn");
         assert_eq!(pixel(&icon, 60, 5)[..3], FOLDER[..3]);
         // No picture or too small: none.
         assert!(compose_on_folder(&folder, &[], 64).is_none());
-        assert!(compose_on_folder(&folder, &[photo.clone()], 8).is_none());
-        assert!(compose_on_folder(&folder, &[photo.clone()], 4097).is_none());
-        assert!(compose_on_folder(&solid(0, 0, FOLDER), &[photo.clone()], 64).is_none());
+        assert!(compose_on_folder(&folder, std::slice::from_ref(&photo), 8).is_none());
+        assert!(compose_on_folder(&folder, std::slice::from_ref(&photo), 4097).is_none());
+        assert!(
+            compose_on_folder(&solid(0, 0, FOLDER), std::slice::from_ref(&photo), 64).is_none()
+        );
         // Absurd sizes multiply past u64: rejected, never panicking or reading past a buffer.
         let absurd = solid(8, 8, RED);
         let absurd = Thumbnail {
@@ -419,7 +421,7 @@ mod tests {
             height: u32::MAX,
             ..absurd
         };
-        assert!(compose_on_folder(&absurd, &[photo.clone()], 64).is_none());
+        assert!(compose_on_folder(&absurd, std::slice::from_ref(&photo), 64).is_none());
         assert!(compose_on_folder(&folder, &[absurd], 64).is_none());
     }
 }

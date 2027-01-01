@@ -1290,7 +1290,9 @@ fn system_folder_preview(
         }
     }
     if files.is_empty() {
-        return has_folders.then(|| bases.generic_folder(shell, side, dir)).flatten();
+        return has_folders
+            .then(|| bases.generic_folder(shell, side, dir))
+            .flatten();
     }
     let mut sheets = Vec::with_capacity(most);
     for entry in &files {

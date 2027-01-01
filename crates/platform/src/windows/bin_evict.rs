@@ -266,7 +266,10 @@ mod tests {
             "a later item goes on from there"
         );
         assert!(
-            evictor.evict(0, &none, &|| false, |_| true).items.is_empty(),
+            evictor
+                .evict(0, &none, &|| false, |_| true)
+                .items
+                .is_empty(),
             "nothing needed"
         );
     }

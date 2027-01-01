@@ -24,8 +24,8 @@ use std::rc::Rc;
 
 use arke_core::filetype::FileKind;
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, Rgba, ScrollHandle,
-    SharedString, Subscription, Window, div, prelude::*,
+    AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, Rgba, ScrollHandle, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 
 use super::pindrop;

@@ -180,6 +180,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::ToggleDriveSpace(true)
         | A::WorkspaceAuto { on: true, .. }
         | A::WorkspaceFirst { on: true, .. } => Icon::Check,
+        A::ToggleDriveSpace(false) => Icon::Drive,
         A::Layout(action) => return action.glyph(),
         // The file list's commands have theirs above. The saved workspaces have their own
         // pictures (`sidebar_menu_panel`).
@@ -204,7 +205,6 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::RevealFile(_)
         | A::ToggleFollow(false)
         | A::FavoritesAsList(false)
-        | A::ToggleDriveSpace(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs
         | A::CloseTabsAfter(_)
@@ -262,6 +262,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
             "rename"
         }
         A::DisconnectDrive(_) => "disconnect",
+        A::ToggleDriveSpace(_) => "drive_space",
         A::EjectDrive(_) => "eject",
         A::FormatDrive(_) => "format",
         A::DiskCleanup(_) => "cleanup",
@@ -316,7 +317,6 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::SetSidebarPeek(_)
         | A::ToggleFollow(_)
         | A::FavoritesAsList(_)
-        | A::ToggleDriveSpace(_)
         | A::ShelfToHere { .. }
         | A::ShelfClear
         | A::ShelfRemove(_)

@@ -1931,7 +1931,12 @@ fn picture_folders_draw_their_pictures_on_the_system_folder_icon(cx: &mut TestAp
     icons(cx, true);
     cx.simulate_keystrokes("ctrl-shift-2");
     let expected: Vec<(PathBuf, MediaKind)> = ["Subs", "Text", "Trip"]
-        .map(|name| (PathBuf::from(r"C://sys324").join(name), MediaKind::FolderPictures))
+        .map(|name| {
+            (
+                PathBuf::from(r"C://sys324").join(name),
+                MediaKind::FolderPictures,
+            )
+        })
         .to_vec();
     draw_until(cx, "the folders' previews", |cx| {
         view.update(cx, |v, cx| v.media.read(cx).loaded()) == expected
@@ -1939,8 +1944,7 @@ fn picture_folders_draw_their_pictures_on_the_system_folder_icon(cx: &mut TestAp
     draw_frames(cx, 20);
     assert_eq!(
         picture_reads(r"C://sys324"),
-        ["Empty", "Subs", "Text", "Trip"]
-            .map(|name| PathBuf::from(r"C://sys324").join(name)),
+        ["Empty", "Subs", "Text", "Trip"].map(|name| PathBuf::from(r"C://sys324").join(name)),
         "each plain folder's listing is read once"
     );
     assert_eq!(

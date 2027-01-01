@@ -1475,7 +1475,9 @@ impl RecycleBin {
                     if stopped {
                         return why.into();
                     }
-                    t!("ops.failed", op = t!(PURGE_VERB), error = why).into_owned().into()
+                    t!("ops.failed", op = t!(PURGE_VERB), error = why)
+                        .into_owned()
+                        .into()
                 });
                 this.unselect();
                 if this.only_asks {

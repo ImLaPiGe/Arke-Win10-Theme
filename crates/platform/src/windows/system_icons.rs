@@ -82,7 +82,11 @@ pub fn recycle_bin(full: bool, px: u32) -> Option<Thumbnail> {
         cbSize: size_of::<SHSTOCKICONINFO>() as u32,
         ..Default::default()
     };
-    let id = if full { SIID_RECYCLERFULL } else { SIID_RECYCLER };
+    let id = if full {
+        SIID_RECYCLERFULL
+    } else {
+        SIID_RECYCLER
+    };
     // SAFETY: `info` says its size and is a valid out struct.
     unsafe { SHGetStockIconInfo(id, SHGSI_ICONLOCATION, &raw mut info) }.ok()?;
     let end = info.szPath.iter().position(|&unit| unit == 0)?;

@@ -79,9 +79,14 @@ pub(crate) fn system_icon(of: &SystemIcon, px: u32) -> Option<Thumbnail> {
             },
             "folder",
         ]),
-        SystemIcon::RecycleBin { full } => {
-            themed(&[if *full { "user-trash-full" } else { "user-trash" }, "user-trash"])
-        }
+        SystemIcon::RecycleBin { full } => themed(&[
+            if *full {
+                "user-trash-full"
+            } else {
+                "user-trash"
+            },
+            "user-trash",
+        ]),
         SystemIcon::Type(ext) => type_icon(ext, px).or_else(|| themed(&BLANK)),
         SystemIcon::Drive(_) => themed(&["drive-harddisk"]),
     }

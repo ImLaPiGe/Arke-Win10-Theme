@@ -1331,7 +1331,10 @@ impl Sidebar {
         };
         // Drives get free space on the right and a thin usage bar under the label when the user
         // turned drive space on; otherwise the row stays plain (the bytes stay for its tooltip).
-        let show_space = SettingsStore::global(cx).read(cx).settings.sidebar_drive_space;
+        let show_space = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .sidebar_drive_space;
         let space = space.map(|(free, total)| {
             let shown = show_space.then(|| {
                 let used = (1. - free as f32 / total as f32).clamp(0., 1.);
