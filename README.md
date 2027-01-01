@@ -48,9 +48,9 @@ Arke-Win10-Theme 是一个把 [Arke](https://github.com/Koimsurai/Arke) 改造�
 - **侧栏磁盘容量右键切换**：默认保持纯文本盘符，右键可开启「剩余 / 总容量」文字与整行全宽用量条。
 - **回收站与文件夹预览修复**：支持列表加载中清空回收站、Win 风格空 / 满图标；修复文件夹预览顺序、双图裁剪与异常尺寸校验问题。
 
-## 和原版 Arke 的区别
+## 主要特性与差异
 
-Arke 和本分支共享同一套核心功能与大部分上游能力；下表只整理默认外观和交互上的差异，方便按个人偏好选择，没有优劣之分。
+Arke 和本分支共享同一套核心功能与大部分上游能力；下表汇总本分支的主要特性，以及默认外观和交互上的差异，方便按个人偏好选择，没有优劣之分。
 
 | 分类 | 项目 | Arke | Arke-Win10-Theme | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -78,18 +78,6 @@ Arke 和本分支共享同一套核心功能与大部分上游能力；下表只
 | 回收站 | 永久删除失败处理 | 原有逐项处理 | 连续失败达 8 项结束本批，取消立即停止 | 失败计数与管理员筛选在后台线程完成 |
 | 构建 | 调试版控制台 | 显示 | `windowed` 调试版不显示 | 使用 Windows 子系统 |
 | 构建 | 着色器查找 | `CARGO_MANIFEST_DIR` | 额外回退到可执行文件所在目录树 | 移动构建目录后仍能加载 `shaders.hlsl` |
-
-## 主要特性
-
-- **Win10 风格界面**：平面纸面底色、24px 浅灰列头、紧凑行高（侧栏 21px）、整行蓝色选中与 Win10 蓝悬停，明暗主题自适应。
-- **Windows 原生 Win10 右键菜单**：使用 Windows 原生菜单渲染 Win10 外观，支持字体、字号、行高调节；覆盖文件列表、侧栏、路径栏、Home 与列视图等入口。右键菜单配置与 Arke 菜单配置独立，支持 Win10 风格预览、拖拽排序、隐藏 / 恢复、分隔线增删、撤销，并可将 Arke 专属项嵌入 Windows 主菜单自动去重。
-- **Win10 直角搜索面板**：搜索选项面板及其分段控件、键帽、筛选菜单全部采用 Win10 直角风格；「设置 → 搜索 → 搜索框默认范围」可选择当前文件夹、含子文件夹或整台电脑。
-- **多任务并行传输**：默认允许同一磁盘上的多个复制 / 移动同时运行；操作中心显示最近 30 秒吞吐曲线，顶栏与底部消息泡汇总所有运行中任务的合计速度和综合进度。可在设置中恢复「同一个磁盘一次只做一项任务」。
-- **侧栏磁盘容量**：磁盘行默认保持纯文本；在磁盘行、侧栏空白或分组标题右键选择「显示磁盘可用空间和用量条」后，显示「剩余 / 总容量」单行文字与整行全宽用量条。
-- **系统图标与文件夹预览**：默认使用 Windows Shell 图标，支持缩略图优先与 CLSID 位置；系统图标模式下文件夹预览直接显示照片或类型图标，支持 HEIC、AVIF、JPEG XL、JXR（含 `.wdp`）和相机 RAW。
-- **回收站体验**：列表尚未统计完成时也可清空回收站（后台枚举并清理，保留进度和取消）；回收站图标跟随系统空 / 满状态；部分删除失败统计与管理员筛选不阻塞界面，连续失败 8 项结束本批，取消立即停止。
-- **按文件夹分组**：分组开关只影响当前文件夹并自动记住，默认不分组；支持选择分组依据列、文件夹独立成组和「同时应用到子文件夹」。
-- **继承上游 0.15.2 能力**：标签页、工作区、收藏夹分组 / Shelf、自定义右键命令、欢迎页、压缩包当文件夹、便携设备 / FTP，以及上游 0.15.2 对回收站、搜索、预览、右键菜单和网络位置的改进。
 
 ## 从源码构建
 
@@ -136,21 +124,9 @@ Supports Windows 10 / 11. Double-click to run; no Rust toolchain is required. Co
 - **Right-click toggle for sidebar drive space**: drive rows stay text-only by default; right-click to enable a single-line free/total capacity label with a full-width usage bar.
 - **Recycle Bin and folder-preview fixes**: empty the bin while its list is still loading, system-style empty/full icons, plus fixes for folder-preview ordering, two-sheet clipping, and bounds validation.
 
-## Main features
+## Features and differences
 
-- **Win10-style interface**: flat paper surface, 24px light-grey column headers, compact rows (21px sidebar rows), full-row blue selection and Win10 blue hover; light/dark aware.
-- **Native Windows 10 context menu**: draws the Win10 look through the native Windows menu, with adjustable font, font size and row height across the file list, sidebar, path bar, Home and column views. Its configuration is independent from Arke's menu settings and offers a Win10-style preview, drag reordering, hide/restore, separator add/remove, undo, and optional embedding of Arke-only items into the main menu with automatic deduplication.
-- **Square Win10 search panel**: the search options panel, segmented scope control, keycaps and filter dropdowns use square Win10 corners; Settings → Search → Default search scope chooses This folder, Subfolders or This PC.
-- **Parallel multi-task transfers**: multiple copies or moves on the same drive can run at the same time by default; the operation center shows a 30-second rolling throughput graph, and the top bar and bottom toast summarize combined speed and overall progress. Re-enable "One task at a time on the same drive" in Settings if preferred.
-- **Sidebar drive space**: drive rows stay text-only by default; choose "Show drive space and usage bar" from the right-click menu on a drive row, sidebar empty space, or section header to show single-line free/total capacity and a full-width usage bar.
-- **Native system icons and folder previews**: Windows Shell icons are used by default, with thumbnail priority and CLSID places; in System icons mode, folder previews show photos or file-type icons, including HEIC, AVIF, JPEG XL, JXR (including `.wdp`) and camera RAW.
-- **Recycle Bin experience**: the bin can be emptied before its list finishes loading (background enumeration and purge with progress and cancel); empty/full icons follow the system state; partial-failure tally and admin filtering do not block the UI, a batch ends after 8 consecutive failures, and cancel stops immediately.
-- **Per-folder grouping**: the grouping switch applies only to the current folder and is remembered, off by default; choose the grouping column, keep folders in their own group, and apply to subfolders.
-- **Inherits upstream 0.15.2 capabilities**: tabs, workspaces, favorite groups / Shelf, custom context-menu commands, the welcome page, archives as folders, portable devices / FTP, plus upstream 0.15.2 improvements to the Recycle Bin, search, previews, context menus, and network locations.
-
-## What changed
-
-Arke and this fork share the same core features and most upstream capabilities. The table below only lists differences in default appearance and interaction to help you choose by preference; neither is presented as better.
+Arke and this fork share the same core features and most upstream capabilities. The table below summarizes this fork's main features and the differences in default appearance and interaction to help you choose by preference; neither is presented as better.
 
 | Category | Item | Arke | Arke-Win10-Theme | Notes |
 | :--- | :--- | :--- | :--- | :--- |
