@@ -155,6 +155,38 @@ enum HostRequest {
         client_point: (i32, i32),
         owner: Option<WindowRef>,
     },
+    /// Shows the Windows context menu natively (as File Explorer does) and runs its choice.
+    Native {
+        id: u64,
+        paths: Vec<PathBuf>,
+        background: bool,
+        extended: bool,
+        /// Physical pixels in Arke's window's client area.
+        client_point: (i32, i32),
+        owner: Option<WindowRef>,
+        /// Empty font family falls back to `Segoe UI`.
+        #[serde(default)]
+        font: String,
+        #[serde(default)]
+        font_size: Option<f32>,
+        #[serde(default)]
+        row_height: Option<f32>,
+        /// Arke top-level rows inserted before the shell's items.
+        #[serde(default)]
+        arke_leading: Vec<crate::native_menu_ext::ArkeNativeEntry>,
+        /// Arke rows placed among the main menu's top-level rows.
+        #[serde(default)]
+        arke_top: Vec<crate::native_menu_ext::ArkeNativeEntry>,
+        /// Arke submenu embedded in the native menu (serializable tree).
+        #[serde(default)]
+        arke_menu: Option<crate::native_menu_ext::ArkeNativeMenu>,
+        /// Windows shell rows hidden in Settings › Context menu, by pin key.
+        #[serde(default)]
+        hidden_shell: Vec<String>,
+        /// Custom order and separators of the top-level Windows shell rows.
+        #[serde(default)]
+        main_layout: Vec<String>,
+    },
     Release {
         session: u64,
     },
@@ -255,6 +287,8 @@ enum Reply {
         timing: ReadTiming,
     },
     Invoked,
+    /// The native Windows menu closed; what happened.
+    NativeMenu(crate::shell::NativeMenuOutcome),
     Handlers(Vec<MenuHandler>),
     /// One extension's menu, and how long it took to load and read.
     Part {
@@ -410,6 +444,76 @@ where
                         )
                         .map(|()| Reply::Invoked)
                         .map_err(|e| e.to_string()),
+                    }
+                }
+                HostRequest::Native {
+                    id,
+                    paths,
+                    background,
+                    extended,
+                    client_point,
+                    owner,
+                    font,
+                    font_size,
+                    row_height,
+                    arke_leading,
+                    arke_top,
+                    arke_menu,
+                    hidden_shell,
+                    main_layout,
+                } => {
+                    let preset = crate::platform::context_menu::NativeStyle::default();
+                    let extra = arke_menu
+                        .as_ref()
+                        .map(crate::native_menu_ext::platform_extra);
+                    let leading = arke_leading
+                        .iter()
+                        .map(crate::native_menu_ext::platform_entry)
+                        .collect();
+                    let top_extra = arke_top
+                        .iter()
+                        .map(crate::native_menu_ext::platform_entry)
+                        .collect();
+                    let style = crate::platform::context_menu::NativeStyle {
+                        font,
+                        font_size: font_size.unwrap_or(preset.font_size),
+                        row_height: row_height.unwrap_or(preset.row_height),
+                        extra,
+                        leading,
+                        top_extra,
+                        hidden: hidden_shell,
+                        main_layout,
+                    };
+                    match crate::platform::context_menu::native(
+                        &paths,
+                        background,
+                        extended,
+                        client_point,
+                        owner,
+                        style,
+                    ) {
+                        Ok(outcome) => {
+                            let outcome = match outcome {
+                                crate::platform::context_menu::NativeOutcome::Dismissed => {
+                                    crate::shell::NativeMenuOutcome::Dismissed
+                                }
+                                crate::platform::context_menu::NativeOutcome::Ran => {
+                                    invoked = true;
+                                    crate::shell::NativeMenuOutcome::Ran
+                                }
+                                crate::platform::context_menu::NativeOutcome::Extra(index) => {
+                                    crate::shell::NativeMenuOutcome::ArkeAction(index)
+                                }
+                            };
+                            HostReply {
+                                id,
+                                result: Ok(Reply::NativeMenu(outcome)),
+                            }
+                        }
+                        Err(e) => HostReply {
+                            id,
+                            result: Err(e.to_string()),
+                        },
                     }
                 }
                 HostRequest::Release { session } => {
@@ -1909,6 +2013,125 @@ pub(crate) fn query(
             .map_err(ShellError::from);
     }
     query_host(paths, background, extended, true)
+}
+
+/// Shows the Windows context menu natively (`TrackPopupMenu`) for `paths`, as File Explorer does.
+/// Unlike [`query`], Windows itself draws the menu and handles its items; this blocks until the
+/// menu closes, so call from a background thread. `client_point`: physical pixels in Arke's client
+/// area; `owner`: Arke's window.
+pub(crate) fn native_menu(
+    paths: &[PathBuf],
+    background: bool,
+    extended: bool,
+    client_point: (i32, i32),
+    owner: Option<WindowRef>,
+    style: crate::shell::NativeMenuStyle,
+) -> Result<crate::shell::NativeMenuOutcome, ShellError> {
+    let outcome = |outcome: crate::platform::context_menu::NativeOutcome| match outcome {
+        crate::platform::context_menu::NativeOutcome::Dismissed => {
+            crate::shell::NativeMenuOutcome::Dismissed
+        }
+        crate::platform::context_menu::NativeOutcome::Ran => crate::shell::NativeMenuOutcome::Ran,
+        crate::platform::context_menu::NativeOutcome::Extra(index) => {
+            crate::shell::NativeMenuOutcome::ArkeAction(index)
+        }
+    };
+    let leading = style
+        .extras
+        .leading
+        .iter()
+        .map(crate::native_menu_ext::platform_entry)
+        .collect();
+    let top_extra = style
+        .extras
+        .top_extra
+        .iter()
+        .map(crate::native_menu_ext::platform_entry)
+        .collect();
+    let extra = style
+        .extras
+        .menu
+        .as_ref()
+        .map(crate::native_menu_ext::platform_extra);
+    if !isolated() {
+        let style = crate::platform::context_menu::NativeStyle {
+            font: style.font,
+            font_size: style.font_size,
+            row_height: style.row_height,
+            extra,
+            leading,
+            top_extra,
+            hidden: style.hidden_shell.clone(),
+            main_layout: style.main_layout.clone(),
+        };
+        return crate::platform::context_menu::native(
+            paths,
+            background,
+            extended,
+            client_point,
+            owner,
+            style,
+        )
+        .map(outcome)
+        .map_err(ShellError::from);
+    }
+    away::asked();
+    recycle_if_due();
+    hand_over_if_busy();
+    // Let the host bring its owner window to the foreground when the menu opens.
+    crate::platform::sys::allow_foreground();
+    let font = style.font;
+    let font_size = Some(style.font_size);
+    let row_height = Some(style.row_height);
+    let arke_leading = style.extras.leading;
+    let arke_top = style.extras.top_extra;
+    let arke_menu = style.extras.menu;
+    let hidden_shell = style.hidden_shell;
+    let main_layout = style.main_layout;
+    let (generation, wait) = with_host(|h| {
+        let wait = submit(h, |id| HostRequest::Native {
+            id,
+            paths: paths.to_vec(),
+            background,
+            extended,
+            client_point,
+            owner,
+            font: font.clone(),
+            font_size,
+            row_height,
+            arke_leading: arke_leading.clone(),
+            arke_top: arke_top.clone(),
+            arke_menu: arke_menu.clone(),
+            hidden_shell: hidden_shell.clone(),
+            main_layout: main_layout.clone(),
+        })?;
+        h.reads += 1;
+        Ok((h.generation, wait))
+    })?;
+    // The host blocks on the popup until it closes: keep it out of the pool meanwhile so another
+    // request doesn't wait behind the menu.
+    let host = HOST.lock().take_if(|h| h.generation == generation);
+    ensure_spare();
+    let result = match wait.recv() {
+        Ok(Ok(Reply::NativeMenu(outcome))) => Ok(outcome),
+        Ok(Err(e)) => Err(e),
+        Ok(Ok(_)) | Err(_) => Err(ShellError::HostGone),
+    };
+    match result {
+        Ok(crate::shell::NativeMenuOutcome::Dismissed
+            | crate::shell::NativeMenuOutcome::ArkeAction(_)) => {
+            // Nothing in the shell ran: the host is still clean for the next menu.
+            if let Some(host) = host {
+                let mut slot = HOST.lock();
+                if slot.is_none() {
+                    *slot = Some(host);
+                }
+            }
+        }
+        // A command ran, or the host failed: retire it as after `invoke_shell_menu`.
+        Ok(crate::shell::NativeMenuOutcome::Ran) | Err(_) => drop(host),
+    }
+    result
 }
 
 /// Reads a whole menu in the host. `retry`: once more if the host was gone before it answered and

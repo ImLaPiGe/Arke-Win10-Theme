@@ -266,10 +266,54 @@ impl Explorer {
     ) {
         self.cancel_early_menu();
         self.release_shell_menu();
-        let mut entries: Vec<MenuEntry> = Vec::with_capacity(place.rows.len() * 2);
-        let deletes = (place.rows.iter()).any(|row| row.command == MenuCommand::Delete);
+        let PlaceMenu {
+            path,
+            folder,
+            rows,
+            extended,
+            keeps,
+            by_key,
+            position,
+            back,
+        } = place;
+        let entries = self.place_entries(
+            rows,
+            &path,
+            folder,
+            extended,
+            keeps,
+            crate::settings::MenuScope::Arke,
+            cx,
+        );
+        let targets = vec![(path, folder)];
+        let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, None);
+        menu.extended = extended;
+        menu.covers = LEFT_OUT.to_vec();
+        menu.run_by = RunBy::Window;
+        menu.back = back;
+        menu.cues = Cues::opened(by_key, false);
+        self.add_windows_menu(&mut menu, cx);
+        window.focus(&menu.focus, cx);
+        self.show_menu(menu, window, cx);
+    }
+
+    /// Arke's rows of a place menu after Settings › Context menu (layout, hidden entries, custom
+    /// commands and the icon row), before Windows' items are asked for or the menu is drawn.
+    /// Shared with the native Windows menu's `Arke` submenu.
+    pub(crate) fn place_entries(
+        &mut self,
+        rows: Vec<SideRow>,
+        path: &Path,
+        folder: bool,
+        extended: bool,
+        keeps: Option<&'static str>,
+        scope: crate::settings::MenuScope,
+        cx: &mut Context<Self>,
+    ) -> Vec<MenuEntry> {
+        let mut entries: Vec<MenuEntry> = Vec::with_capacity(rows.len() * 2);
+        let deletes = (rows.iter()).any(|row| row.command == MenuCommand::Delete);
         let mut buttons = Vec::new();
-        for row in place.rows {
+        for row in rows {
             let button = BUTTONS.iter().find(|(command, _)| *command == row.command);
             if let Some(&(command, letter)) = button.filter(|_| deletes) {
                 buttons.push(action(lab(letter, row.label), command, true));
@@ -295,19 +339,10 @@ impl Explorer {
         if !buttons.is_empty() {
             entries.extend([MenuEntry::Separator, MenuEntry::Actions(buttons)]);
         }
-        let targets = vec![(place.path, place.folder)];
+        let targets = vec![(path.to_path_buf(), folder)];
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), None);
-        let entries = as_set(entries, place.extended, place.keeps, cx);
-        let entries = self.without_empty_more_options(entries, &targets);
-        let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
-        menu.extended = place.extended;
-        menu.covers = LEFT_OUT.to_vec();
-        menu.run_by = RunBy::Window;
-        menu.back = place.back;
-        menu.cues = Cues::opened(place.by_key, false);
-        self.add_windows_menu(&mut menu, cx);
-        window.focus(&menu.focus, cx);
-        self.show_menu(menu, window, cx);
+        let entries = as_set(entries, extended, keeps, scope, cx);
+        self.without_empty_more_options(entries, &targets)
     }
 
     /// Opens the menu of the items a page over this list shows.

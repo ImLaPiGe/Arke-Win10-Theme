@@ -39,6 +39,7 @@
 //! tray of hidden entries beside it.
 
 mod groups;
+mod native;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -58,13 +59,13 @@ use crate::assets::Icon;
 use crate::components::{Button, ButtonVariant};
 use crate::explorer::{
     Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
-    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
-    pin_look, widest_menu,
+    action_room, icon_row_holds, menu_built_layout, menu_sample_in, most_buttons_in,
+    pin_is_submenu, pin_look, widest_menu,
 };
 use crate::key_reorder::{KeyMove, MoveEarlier, MoveFirst, MoveLast, MoveLater};
 use crate::menu_entries::is_core;
 use crate::menu_layout::{self, Token};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{MenuScope, Settings, SettingsStore};
 use crate::theme::{self, UiFont as _};
 
 /// The key context of a row while it has the keyboard.
@@ -124,6 +125,13 @@ pub(crate) fn bind_keys(cx: &mut App) {
     crate::key_reorder::bind_keys(cx, ROW_CONTEXT, crate::key_reorder::Layout::Column);
 }
 
+/// Where a dragged row of the native Windows menu preview would land.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NativeDrop {
+    /// Before row `n` of the top-level preview; after the last for their number.
+    Row(usize),
+}
+
 /// The places that say so when what is dragged over them can't go there.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Over {
@@ -134,12 +142,16 @@ enum Over {
 
 /// The page's own state while it is open.
 pub(in crate::workspace) struct Editor {
+    /// Which menu configuration is edited: Arke's own menus or the native Windows menu.
+    scope: MenuScope,
     /// Which kind of menu is shown.
     kind: MenuKind,
     /// Where a row dragged now would land.
     target: Option<Target>,
     /// What is being dragged.
     dragging: Option<DraggedRow>,
+    /// Where a row dragged in the native Windows preview would land.
+    native_target: Option<NativeDrop>,
     /// It is over a place that says when it doesn't take it.
     over: Option<Over>,
     /// The icon row is full without it ([`swaps`]).
@@ -185,11 +197,13 @@ pub(in crate::workspace) struct Editor {
 }
 
 impl Editor {
-    pub(in crate::workspace) fn new(cx: &mut App) -> Self {
+    pub(in crate::workspace) fn new(cx: &mut App, scope: MenuScope) -> Self {
         Self {
+            scope,
             kind: MenuKind::File,
             target: None,
             dragging: None,
+            native_target: None,
             over: None,
             swaps: false,
             undo: Vec::new(),
@@ -403,24 +417,40 @@ struct Snapshot {
     layout: Vec<String>,
     hidden: Vec<String>,
     pinned: Vec<String>,
+    /// The order of the native Windows menu's top-level rows; empty for Arke's own menu.
+    main_layout: Vec<String>,
+    /// Whether Arke's rows are embedded in the native main menu.
+    embed_arke: bool,
+    /// Which menu configuration it was taken from.
+    scope: MenuScope,
     /// What is known of the pinned commands, forgotten as they are unpinned.
     known: crate::settings::KnownPins,
 }
 
 impl Snapshot {
-    fn of(s: &Settings) -> Self {
+    fn of(s: &Settings, scope: MenuScope) -> Self {
         Self {
-            layout: s.menu_layout.clone(),
-            hidden: s.menu_hidden.clone(),
-            pinned: s.menu_pinned.clone(),
+            layout: s.menu_layout_in(scope).to_vec(),
+            hidden: s.menu_hidden_in(scope).to_vec(),
+            pinned: s.menu_pinned_in(scope).to_vec(),
+            main_layout: match scope {
+                MenuScope::Arke => Vec::new(),
+                MenuScope::Native => s.native_main_layout.clone(),
+            },
+            embed_arke: scope == MenuScope::Native && s.native_embed_arke,
+            scope,
             known: s.known_pins(),
         }
     }
 
     fn put_back(self, s: &mut Settings) {
-        s.menu_layout = self.layout;
-        s.menu_hidden = self.hidden;
-        s.menu_pinned = self.pinned;
+        *s.menu_layout_in_mut(self.scope) = self.layout;
+        *s.menu_hidden_in_mut(self.scope) = self.hidden;
+        *s.menu_pinned_in_mut(self.scope) = self.pinned;
+        if self.scope == MenuScope::Native {
+            s.native_main_layout = self.main_layout;
+            s.native_embed_arke = self.embed_arke;
+        }
         s.set_known_pins(self.known);
     }
 }
@@ -554,6 +584,7 @@ fn row_h() -> gpui::Pixels {
 /// pinned commands.
 struct Change {
     kind: MenuKind,
+    scope: MenuScope,
     layout: Vec<Token>,
     hidden: Vec<String>,
     pinned: Vec<String>,
@@ -562,18 +593,19 @@ struct Change {
 impl Change {
     /// The settings before a change made to the menu of `kind`: while the menus are as built, the
     /// layout is the one that draws this menu as it is, so nothing else in it changes.
-    fn of(s: &Settings, kind: MenuKind) -> Self {
-        let layout = if s.menu_layout.is_empty() {
-            menu_built_layout(kind, &s.commands, &s.menu_pinned)
+    fn of(s: &Settings, kind: MenuKind, scope: MenuScope) -> Self {
+        let layout = if s.menu_layout_in(scope).is_empty() {
+            menu_built_layout(kind, &s.commands, s.menu_pinned_in(scope))
         } else {
             let own = crate::custom_commands::keys(&s.commands);
-            menu_layout::resolve(&s.menu_layout, &own, &s.menu_pinned)
+            menu_layout::resolve(s.menu_layout_in(scope), &own, s.menu_pinned_in(scope))
         };
         Self {
             kind,
+            scope,
             layout,
-            hidden: s.menu_hidden.clone(),
-            pinned: s.menu_pinned.clone(),
+            hidden: s.menu_hidden_in(scope).to_vec(),
+            pinned: s.menu_pinned_in(scope).to_vec(),
         }
     }
 
@@ -701,9 +733,9 @@ impl Change {
 
     fn save(self, s: &mut Settings) {
         let built = menu_built_layout(self.kind, &s.commands, &self.pinned);
-        s.menu_layout = menu_layout::stored(&self.layout, &built);
-        s.menu_hidden = self.hidden;
-        s.menu_pinned = self.pinned;
+        *s.menu_layout_in_mut(self.scope) = menu_layout::stored(&self.layout, &built);
+        *s.menu_hidden_in_mut(self.scope) = self.hidden;
+        *s.menu_pinned_in_mut(self.scope) = self.pinned;
     }
 }
 
@@ -764,24 +796,30 @@ fn landing(rows: &[&Shown], at: usize) -> usize {
 /// (#1431). A line only goes between two rows: anywhere else it wouldn't be seen, and it stays
 /// where it was. A hidden item of another program is shown again where it was
 /// ([`DraggedRow::goes_home`]), but in a group it is pinned there.
-fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at): (Level, usize)) {
+fn drop_row(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    dragged: &DraggedRow,
+    (level, at): (Level, usize),
+) {
     if dragged.goes_home() && level.is_none() {
-        show_hidden(s, kind, &dragged.owner);
+        show_hidden(s, kind, scope, &dragged.owner);
         return;
     }
     if !groups::fits(&dragged.owner, level) {
         return;
     }
-    let shown = menu_sample(kind, s);
+    let shown = menu_sample_in(kind, s, scope);
     let rows = groups::rows_at(&shown, level);
     if rows.is_empty() {
-        groups::put_into(s, kind, &dragged.owner, level);
+        groups::put_into(s, kind, scope, &dragged.owner, level);
         return;
     }
     let at = landing(&rows, at);
     let above = rows[..at].iter().rev().find_map(|row| owner_of(row));
     let below = rows[at..].iter().find_map(|row| owner_of(row));
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     if let MenuOwner::Line(line) = dragged.owner {
         if let (Some(above), Some(below)) = (&above, &below)
             && line_fits(above, below)
@@ -810,18 +848,18 @@ fn line_fits(above: &MenuOwner, below: &MenuOwner) -> bool {
 /// Whether the icon row has no room for `dragged` in the menu of `kind`: it is one line in every
 /// menu, and takes as many buttons as fit there ([`icon_row_holds`]). What is let go in it then
 /// takes a button's place.
-fn swaps(s: &Settings, kind: MenuKind, dragged: &DraggedRow) -> bool {
-    let shown = menu_sample(kind, s);
+fn swaps(s: &Settings, kind: MenuKind, scope: MenuScope, dragged: &DraggedRow) -> bool {
+    let shown = menu_sample_in(kind, s, scope);
     let icons = icon_owners(&shown);
     if !dragged.can_be_button() || icons.contains(&dragged.owner) {
         return false;
     }
     let mut with = s.clone();
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     change.put_button(&dragged.owner, &icons, icons.len());
     change.save(&mut with);
-    let count = most_buttons(&with);
-    count > icon_row_holds() && count > most_buttons(s)
+    let count = most_buttons_in(&with, scope);
+    count > icon_row_holds() && count > most_buttons_in(s, scope)
 }
 
 /// `dragged` let go before button `at` of the icon row in the menu of `kind`: a button there
@@ -831,28 +869,31 @@ fn swaps(s: &Settings, kind: MenuKind, dragged: &DraggedRow) -> bool {
 fn drop_button(
     s: &mut Settings,
     kind: MenuKind,
+    scope: MenuScope,
     dragged: &DraggedRow,
     at: usize,
 ) -> Option<String> {
     if !dragged.can_be_button() {
         return None;
     }
-    let shown = menu_sample(kind, s);
+    let shown = menu_sample_in(kind, s, scope);
     let owners = icon_owners(&shown);
     let was = owners.contains(&dragged.owner);
     let fullest = if owners.is_empty() {
-        let menus = MenuKind::ALL.into_iter().map(|kind| menu_sample(kind, s));
+        let menus = MenuKind::ALL
+            .into_iter()
+            .map(|kind| menu_sample_in(kind, s, scope));
         menus.max_by_key(|menu| icons_of(menu).len())
     } else {
         None
     };
     let icons = icons_of(fullest.as_ref().unwrap_or(&shown));
-    let swapped = if swaps(s, kind, dragged) {
+    let swapped = if swaps(s, kind, scope, dragged) {
         icons.get(at).or_else(|| icons.last())
     } else {
         None
     };
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let done = match swapped {
         Some(button) => change.swap_button(&dragged.owner, &button.owner),
         None => change.put_button(&dragged.owner, &owners, at),
@@ -871,24 +912,34 @@ fn drop_button(
 
 /// `dragged` put into the box: an entry or another program's item turned off, a line taken away. A
 /// pinned command stays pinned, to come back where it was. What can't be turned off stays.
-fn drop_hidden(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) {
+fn drop_hidden(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    dragged: &DraggedRow,
+) {
     if !dragged.hideable() {
         return;
     }
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     if let Some(key) = hidden_key(&dragged.owner) {
         if !change.hidden.contains(&key) {
             change.hidden.push(key);
         }
     } else if let Some(at) = change.index(&dragged.owner) {
-        change.drop_line(&menu_sample(kind, s), at);
+        change.drop_line(&menu_sample_in(kind, s, scope), at);
     }
     change.save(s);
 }
 
 /// [`drop_hidden`], and what screen readers are told of it.
-fn hide(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) -> String {
-    drop_hidden(s, kind, dragged);
+fn hide(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    dragged: &DraggedRow,
+) -> String {
+    drop_hidden(s, kind, scope, dragged);
     if dragged.always_shown() {
         t!("menuorder.always_shown").into_owned()
     } else {
@@ -898,14 +949,15 @@ fn hide(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) -> String {
 
 /// The hidden `owner` shown again, where it was in the order; a button of the icon row that has
 /// become full since is the first row of the menu of `kind`.
-fn show_hidden(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) {
+fn show_hidden(s: &mut Settings, kind: MenuKind, scope: MenuScope, owner: &MenuOwner) {
     let key = hidden_key(owner);
-    let before = most_buttons(s);
-    s.menu_hidden.retain(|k| Some(k) != key.as_ref());
-    let count = most_buttons(s);
+    let before = most_buttons_in(s, scope);
+    s.menu_hidden_in_mut(scope)
+        .retain(|k| Some(k) != key.as_ref());
+    let count = most_buttons_in(s, scope);
     if count > before && count > icon_row_holds() {
-        let mut change = Change::of(s, kind);
-        change.out_of_icons(owner, &menu_sample(kind, s));
+        let mut change = Change::of(s, kind, scope);
+        change.out_of_icons(owner, &menu_sample_in(kind, s, scope));
         change.save(s);
     }
 }
@@ -914,13 +966,18 @@ fn show_hidden(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) {
 /// has a row under it to be seen between; with none selected, below the menu's first row that has
 /// another right under it in its group, where it shows at once. Dragged from there to where it
 /// belongs. Whether there was a place for it.
-fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) -> bool {
-    if let Some(added) = below.and_then(|owner| add_line_below(s, kind, owner)) {
+fn add_line(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    below: Option<&MenuOwner>,
+) -> bool {
+    if let Some(added) = below.and_then(|owner| add_line_below(s, kind, scope, owner)) {
         return added;
     }
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let mut above: Option<MenuOwner> = None;
-    for row in rows_of(&menu_sample(kind, s)) {
+    for row in rows_of(&menu_sample_in(kind, s, scope)) {
         match row {
             Shown::Line(_) => above = None,
             Shown::Row(row) => {
@@ -942,8 +999,13 @@ fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) -> bool
 /// A line right below the rows of `owner` in the menu of `kind`, if there is a row under them for
 /// it to go between: whether there is (a line already there, or the end of the menu, leaves the menu
 /// as it is). `None` for an icon button or another program's item, which a line can't follow.
-fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<bool> {
-    let shown = menu_sample(kind, s);
+fn add_line_below(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    owner: &MenuOwner,
+) -> Option<bool> {
+    let shown = menu_sample_in(kind, s, scope);
     if icon_owners(&shown).contains(owner) || matches!(owner, MenuOwner::Item(_)) {
         return None;
     }
@@ -952,7 +1014,7 @@ fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option
     if !next.is_some_and(|next| line_fits(owner, next)) {
         return Some(false);
     }
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let put = change.put_line(owner).is_some();
     if put {
         change.save(s);
@@ -977,16 +1039,17 @@ struct Moved {
 fn move_icon_by_key(
     s: &mut Settings,
     kind: MenuKind,
+    scope: MenuScope,
     owner: &MenuOwner,
     to: KeyMove,
 ) -> Option<Moved> {
-    let shown = menu_sample(kind, s);
+    let shown = menu_sample_in(kind, s, scope);
     let buttons = icon_owners(&shown);
     let at = buttons.iter().position(|o| o == owner)?;
     let place = crate::key_reorder::target(at, buttons.len(), to)?;
     // Told as a place of the whole list the keyboard goes along, which the buttons start.
     let count = menu_owners(&shown).len();
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let from = change.index(owner)?;
     let (after, before) = if place < at {
         let after = place.checked_sub(1).and_then(|p| change.index(&buttons[p]));
@@ -1011,10 +1074,11 @@ fn move_icon_by_key(
 fn cross_by_key(
     s: &mut Settings,
     kind: MenuKind,
+    scope: MenuScope,
     owner: &MenuOwner,
     to: KeyMove,
 ) -> Option<(MenuOwner, String)> {
-    let shown = menu_sample(kind, s);
+    let shown = menu_sample_in(kind, s, scope);
     match to {
         KeyMove::Earlier | KeyMove::Above => {
             let first = rows_of(&shown).into_iter().find_map(|place| match place {
@@ -1028,11 +1092,11 @@ fn cross_by_key(
             if !row.can_be_button() {
                 return Some((owner.clone(), t!("menuorder.icons_refused").into_owned()));
             }
-            let said = drop_button(s, kind, &row, icons_of(&shown).len())?;
+            let said = drop_button(s, kind, scope, &row, icons_of(&shown).len())?;
             Some((in_layout(owner), said))
         }
         KeyMove::Later | KeyMove::Below if icon_owners(&shown).last() == Some(owner) => {
-            let mut change = Change::of(s, kind);
+            let mut change = Change::of(s, kind, scope);
             change.out_of_icons(owner, &shown);
             change.save(s);
             let said = t!("menuorder.group_out", name = t!("menuorder.icon_row"));
@@ -1052,11 +1116,17 @@ fn in_layout(owner: &MenuOwner) -> MenuOwner {
 
 /// Shift+Alt with an arrow, Home or End on the row moving `owner`: it moves one place (or to an
 /// end) among the rows of the menu of `kind`, or of the group it is in, as a drag to there does.
-fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove) -> Option<Moved> {
-    let shown = menu_sample(kind, s);
+fn move_by_key(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    owner: &MenuOwner,
+    to: KeyMove,
+) -> Option<Moved> {
+    let shown = menu_sample_in(kind, s, scope);
     let buttons = icon_owners(&shown);
     if buttons.contains(owner) {
-        return move_icon_by_key(s, kind, owner, to);
+        return move_icon_by_key(s, kind, scope, owner, to);
     }
     let level = groups::level_of(&shown, owner)?;
     if level == Some(groups::MORE) {
@@ -1067,7 +1137,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
     let count = owners.len();
     let at = owners.iter().position(|o| o == owner)?;
     let place = crate::key_reorder::target(at, count, to)?;
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     if let MenuOwner::Line(line) = owner {
         // To the nearest place between two rows that way.
         owners.remove(at);
@@ -1121,25 +1191,32 @@ fn keep_focus(weak: &WeakEntity<SettingsPanel>, from: &MenuOwner, to: &MenuOwner
     });
 }
 
-/// Makes a change to the menu settings with `f`, given them and the kind of menu shown, which
-/// Ctrl+Z can take back (nothing to take back when it changes nothing); `f` says what screen
-/// readers are told of it.
+/// Makes a change to the menu settings with `f`, given them, the kind of menu shown and which
+/// menu configuration is edited, which Ctrl+Z can take back (nothing to take back when it changes
+/// nothing); `f` says what screen readers are told of it.
 fn edit(
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut App,
-    f: impl FnOnce(&mut Settings, MenuKind) -> Option<String>,
+    f: impl FnOnce(&mut Settings, MenuKind, MenuScope) -> Option<String>,
 ) {
     let Some(panel) = weak.upgrade() else {
         return;
     };
-    let Some(kind) = panel.read(cx).menu_editor.as_ref().map(|e| e.kind) else {
+    let Some((kind, scope)) = panel
+        .read(cx)
+        .menu_editor
+        .as_ref()
+        .map(|e| (e.kind, e.scope))
+    else {
         return;
     };
-    let now = |cx: &mut App| Snapshot::of(&SettingsStore::global(cx).read(cx).settings);
+    let now = |cx: &mut App| {
+        Snapshot::of(&SettingsStore::global(cx).read(cx).settings, scope)
+    };
     let before = now(cx);
     let mut said = None;
     SettingsStore::global(cx).update(cx, |store, cx| {
-        store.update(|s| said = f(s, kind), cx);
+        store.update(|s| said = f(s, kind, scope), cx);
     });
     let changed = now(cx) != before;
     panel.update(cx, |panel, cx| {
@@ -1147,6 +1224,7 @@ fn edit(
             editor.undo.extend(changed.then_some(before));
             editor.target = None;
             editor.dragging = None;
+            editor.native_target = None;
             editor.over = None;
             editor.over_group = false;
             editor.held = None;
@@ -1244,9 +1322,12 @@ pub(super) fn draw(
     window: &Window,
     cx: &mut Context<SettingsPanel>,
 ) -> Vec<AnyElement> {
+    if editor.scope == MenuScope::Native {
+        return native::draw(editor, s, ui, window, cx);
+    }
     let weak = cx.entity().downgrade();
     editor.taken.borrow_mut().clear();
-    let shown = menu_sample(editor.kind, s);
+    let shown = menu_sample_in(editor.kind, s, editor.scope);
     let dragging = cx.has_active_drag();
     let lifted = editor.dragging.as_ref().filter(|_| dragging);
     // The icon row only shows where something it takes lands (#2013).
@@ -1266,9 +1347,11 @@ pub(super) fn draw(
         on: dragging,
     };
     let hidden: Vec<(String, DraggedRow)> = s
-        .menu_hidden
+        .menu_hidden_in(editor.scope)
         .iter()
-        .filter_map(|key| hidden_row(s, key).map(|row| (key.clone(), row)))
+        .filter_map(|key| {
+            hidden_row(s, editor.scope, key).map(|row| (key.clone(), row))
+        })
         .collect();
     let hidden_owners: Vec<MenuOwner> = hidden.iter().map(|(_, row)| row.owner.clone()).collect();
     let menu_keys = Roving::new(
@@ -1301,7 +1384,7 @@ pub(super) fn draw(
         window,
         cx,
     );
-    let title = title_row(s, &weak, cx);
+    let title = title_row(s, editor.scope, &weak, cx);
     let keys = (&menu_keys, &group_keys);
     let menus = menus(editor, &shown, drag, keys, &weak, (window, cx));
     let tray = hidden_tray(editor, &hidden, drag, &hidden_keys, &weak, cx);
@@ -1336,7 +1419,7 @@ pub(super) fn draw(
         .debug_selector(|| "menu-editor".to_owned())
         .key_context(PAGE_CONTEXT)
         .track_focus(&editor.page)
-        .a11y(Role::Group, t!("menuorder.title"))
+        .a11y(Role::Group, menu_title(editor.scope))
         // Of the page, not of its lists: a screen reader would read it again each time the
         // keyboard goes from the menu into a group or back.
         .when(crate::a11y::active(), |d| {
@@ -1385,14 +1468,14 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
                 .upgrade()
                 .and_then(|panel| panel.read(cx).menu_editor.as_ref()?.selected());
             let mut added = true;
-            edit(&weak, cx, |s, kind| {
+            edit(&weak, cx, |s, kind, scope| {
                 let below = selected.as_ref().and_then(|key| {
-                    let shown = menu_sample(kind, s);
+                    let shown = menu_sample_in(kind, s, scope);
                     let mut owners = icon_owners(&shown);
                     owners.append(&mut groups::all_owners(&shown));
                     owners.into_iter().find(|owner| owner_key(owner) == *key)
                 });
-                added = add_line(s, kind, below.as_ref());
+                added = add_line(s, kind, scope, below.as_ref());
                 (!added).then(|| t!("menuorder.no_line").into_owned())
             });
             let _ = weak.update(cx, |panel, _| {
@@ -1440,6 +1523,8 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
                 })
                 .child(if refused {
                     t!("menuorder.no_line").into_owned()
+                } else if editor.scope == MenuScope::Native {
+                    t!("menuorder.shared_native").into_owned()
                 } else {
                     t!("menuorder.shared").into_owned()
                 }),
@@ -1456,14 +1541,25 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
         .into_any_element()
 }
 
+/// The page's name: Arke's own menu order, or the native Windows menu's own configuration.
+fn menu_title(scope: MenuScope) -> std::borrow::Cow<'static, str> {
+    match scope {
+        MenuScope::Arke => t!("menuorder.title"),
+        MenuScope::Native => t!("settings.native_menu_order"),
+    }
+}
+
 /// The page's title: the way back to Context menu, its own name, and Reset at the right, where
 /// the other settings pages have theirs.
 fn title_row(
     s: &Settings,
+    scope: MenuScope,
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    let changed = !(s.menu_layout.is_empty() && s.menu_hidden.is_empty());
+    let changed = !(s.menu_layout_in(scope).is_empty()
+        && s.menu_hidden_in(scope).is_empty()
+        && (scope == MenuScope::Arke || s.native_main_layout.is_empty()));
     let reset = {
         let weak = weak.clone();
         Button::new("menu-editor-reset", t!("menupref.reset").into_owned())
@@ -1472,9 +1568,12 @@ fn title_row(
             .key_stop()
             .disabled(!changed)
             .on_click(move |_: &ClickEvent, _, cx: &mut App| {
-                edit(&weak, cx, |s, _| {
-                    s.menu_layout.clear();
-                    s.menu_hidden.clear();
+                edit(&weak, cx, |s, _, scope| {
+                    s.menu_layout_in_mut(scope).clear();
+                    s.menu_hidden_in_mut(scope).clear();
+                    if scope == MenuScope::Native {
+                        s.native_main_layout.clear();
+                    }
                     None
                 });
             })
@@ -1508,11 +1607,11 @@ fn title_row(
             div()
                 .id("settings-page-title")
                 .debug_selector(|| "settings-page-title".to_owned())
-                .a11y(Role::Heading, t!("menuorder.title"))
+                .a11y(Role::Heading, menu_title(scope))
                 .aria_level(1)
                 .min_w_0()
                 .truncate()
-                .child(t!("menuorder.title").into_owned()),
+                .child(menu_title(scope).into_owned()),
         );
     // As the other pages' title rows (`settings_panel::render_content`).
     div()
@@ -1666,19 +1765,21 @@ fn let_go(weak: &WeakEntity<SettingsPanel>, row: &DraggedRow, window: &mut Windo
     let target = weak
         .upgrade()
         .and_then(|p| p.read(cx).menu_editor.as_ref().and_then(|e| e.target));
-    edit(weak, cx, |s, kind| {
+    edit(weak, cx, |s, kind, scope| {
         match target {
             Some(Target::Into(key)) => {
-                return groups::put_into(s, kind, &row.owner, Some(key))
-                    .then(|| groups::said_in(s, Some(key)));
+                return groups::put_into(s, kind, scope, &row.owner, Some(key))
+                    .then(|| groups::said_in(s, scope, Some(key)));
             }
-            Some(Target::Icon(at)) => return drop_button(s, kind, row, at),
-            Some(Target::Row(level @ Some(_), at)) => drop_row(s, kind, row, (level, at)),
+            Some(Target::Icon(at)) => return drop_button(s, kind, scope, row, at),
+            Some(Target::Row(level @ Some(_), at)) => {
+                drop_row(s, kind, scope, row, (level, at))
+            }
             _ if row.goes_home() => {
-                show_hidden(s, kind, &row.owner);
+                show_hidden(s, kind, scope, &row.owner);
                 return Some(t!("menuorder.shown").into_owned());
             }
-            Some(Target::Row(None, at)) => drop_row(s, kind, row, (None, at)),
+            Some(Target::Row(None, at)) => drop_row(s, kind, scope, row, (None, at)),
             None => {}
         }
         None
@@ -1809,12 +1910,12 @@ fn keyed(
         let (weak, owner) = (weak.clone(), owner.clone());
         move |cx: &mut App| {
             let mut now = None;
-            edit(&weak, cx, |s, kind| {
-                if let Some((owner, said)) = cross_by_key(s, kind, &owner, to) {
+            edit(&weak, cx, |s, kind, scope| {
+                if let Some((owner, said)) = cross_by_key(s, kind, scope, &owner, to) {
                     now = Some(owner);
                     return Some(said);
                 }
-                let moved = move_by_key(s, kind, &owner, to)?;
+                let moved = move_by_key(s, kind, scope, &owner, to)?;
                 now = Some(moved.owner);
                 // Counted as the list is: the icon row's buttons come first in it.
                 Some(crate::key_reorder::position_text(
@@ -1837,9 +1938,9 @@ fn keyed(
         let (weak, owner, next) = (weak.clone(), owner.clone(), keys.after_leaving());
         move |_: &HideOrShow, window: &mut Window, cx: &mut App| {
             let mut went = false;
-            edit(&weak, cx, |s, kind| {
+            edit(&weak, cx, |s, kind, scope| {
                 if hidden {
-                    show_hidden(s, kind, &owner);
+                    show_hidden(s, kind, scope, &owner);
                     went = true;
                     return Some(t!("menuorder.shown").into_owned());
                 }
@@ -1853,7 +1954,7 @@ fn keyed(
                     in_more: within == List::Group(groups::MORE),
                 };
                 went = row.hideable();
-                Some(hide(s, kind, &row))
+                Some(hide(s, kind, scope, &row))
             });
             // What can't be turned off stays, and the keyboard with it.
             if !went {
@@ -2217,10 +2318,10 @@ fn draggable_with(
                     if let (Some(Place::Row(level, _)), false) =
                         (place, matches!(row.owner, MenuOwner::Line(_)))
                     {
-                        let shown = menu_sample(editor.kind, settings);
+                        let shown = menu_sample_in(editor.kind, settings, editor.scope);
                         rows = lifted_with(&groups::rows_at(&shown, level), row);
                     }
-                    editor.swaps = swaps(settings, editor.kind, row);
+                    editor.swaps = swaps(settings, editor.kind, editor.scope, row);
                     editor.dragging = Some(row.clone());
                     // Not where the last one was let go outside.
                     editor.target = None;
@@ -2595,8 +2696,8 @@ fn hidden_tray(
         .on_drop(move |row: &DraggedRow, window, cx| {
             let line = matches!(row.owner, MenuOwner::Line(_));
             let next = line.then(|| groups::above(&weak, &row.owner, cx)).flatten();
-            edit(&weak, cx, |s, kind| {
-                (!row.hidden).then(|| hide(s, kind, row))
+            edit(&weak, cx, |s, kind, scope| {
+                (!row.hidden).then(|| hide(s, kind, scope, row))
             });
             // A line is gone, and the keyboard, which it took as it was picked up, with it.
             if let Some(next) = next {
@@ -2636,10 +2737,10 @@ fn tray_heading(count: usize) -> gpui::Div {
 /// The row of the box for `key`, one of `Settings::menu_hidden`, as it is dragged back: one of
 /// Arke's entries, or another program's item by the last part of its name, with the icon it last
 /// had. `None` for one this version doesn't know.
-fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
+fn hidden_row(s: &Settings, scope: MenuScope, key: &str) -> Option<DraggedRow> {
     if let Some(name) = menu_layout::item_of(key) {
         let label = name.rsplit(" › ").next().unwrap_or(name).trim().to_owned();
-        let pinned = s.menu_pinned.iter().any(|k| k == name);
+        let pinned = s.menu_pinned_in(scope).iter().any(|k| k == name);
         let name = name.to_owned();
         let icon = crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name));
         return Some(DraggedRow {
@@ -2657,7 +2758,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         });
     }
     if menu_layout::is_submenu_key(key) {
-        let name = menu_layout::submenu_name(&s.menu_layout, key)?;
+        let name = menu_layout::submenu_name(s.menu_layout_in(scope), key)?;
         return Some(DraggedRow {
             owner: MenuOwner::Entry(crate::custom_commands::intern(key)),
             label: name.into(),

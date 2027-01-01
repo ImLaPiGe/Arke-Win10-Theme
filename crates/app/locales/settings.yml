@@ -1283,6 +1283,30 @@ menuorder.kind:
   uk: "Меню"
   sk: Ponuka
   cs: Nabídka
+menuorder.shared_native:
+  en: "All native Windows context menus share this order and hidden list, separate from Arke's own menus"
+  zh-TW: "所有 Windows 原生右鍵選單共用這份順序與不顯示的項目，與 Arke 自繪選單互相獨立"
+  zh-CN: "所有 Windows 原生右键菜单共用这份顺序和不显示的项目，与 Arke 自绘菜单相互独立"
+menuorder.native_windows_menu:
+  en: "Windows 10 menu"
+  zh-TW: "Windows 10 選單"
+  zh-CN: "Windows 10 菜单"
+menuorder.native_arke_submenu:
+  en: "Arke submenu"
+  zh-TW: "Arke 子選單"
+  zh-CN: "Arke 子菜单"
+menuorder.native_embed_arke:
+  en: "Put Arke's menu into the main menu"
+  zh-TW: "將 Arke 選單放進主選單"
+  zh-CN: "把 Arke 菜单放进主菜单"
+menuorder.native_drag_hint:
+  en: "Drag rows to reorder; drag onto the hidden list below to hide, or drag back to show"
+  zh-TW: "拖曳列可排序；拖到下方隱藏區可隱藏，從隱藏區拖回可恢復"
+  zh-CN: "拖动行可排序；拖到下方隐藏区可隐藏，从隐藏区拖回可恢复"
+menuorder.nothing_hidden:
+  en: "Nothing hidden"
+  zh-TW: "沒有隱藏項目"
+  zh-CN: "没有隐藏的项目"
 menuorder.shared:
   en: "All right-click menus share one order and the same hidden items"
   zh-TW: "所有右鍵選單共用同一份順序和不顯示的項目"
@@ -6399,6 +6423,122 @@ settings.expand_more_options_desc:
   uk: Елементи від Windows та інших програм розміщуються під лінією в головному меню й додаються в міру читання
   sk: Položky zo systému Windows a iných programov sa zobrazia pod čiarou v hlavnej ponuke a dopĺňajú sa podľa toho, ako sa čítajú
   cs: Položky z Windows a dalších programů se zobrazí pod čárou v hlavní nabídce a doplňují se průběžně, jak se čtou
+settings.native_context_menu:
+  en: Use the native Windows 10 context menu
+  zh-TW: 使用 Windows 10 原始右鍵選單
+  zh-CN: 使用 Windows 10 原版右键菜单
+  de: Das native Windows-Kontextmenü verwenden
+  es: Usar el menú contextual nativo de Windows
+  pt-BR: Usar o menu de contexto nativo do Windows
+  ja: Windows 標準の右クリック メニューを使用
+  ru: "Использовать стандартное контекстное меню Windows"
+  fr: "Utiliser le menu contextuel Windows d'origine"
+  ko: "Windows 기본 상황에 맞는 메뉴 사용"
+  th: "ใช้เมนูคลิกขวาแบบดั้งเดิมของ Windows"
+  vi: Dùng menu chuột phải gốc của Windows
+  it: Usa il menu contestuale nativo di Windows
+  pl: Użyj natywnego menu kontekstowego Windows
+  uk: Використовувати оригінальне контекстне меню Windows
+  sk: Používať pôvodnú kontextovú ponuku Windows
+  cs: Používať původní kontextovou nabídku Windows
+settings.native_context_menu_desc:
+  en: "Right-clicking files or empty space opens the classic Windows 10 menu directly, including WinRAR, 7-Zip and other shell extensions; its Arke submenu, leading rows and hidden shell items are configured separately under \"Customize Windows menu order\" on this page, without changing Arke's own menus; off uses Arke's own menu"
+  zh-TW: "在檔案或空白處按右鍵時，直接彈出 Windows 10 傳統選單，包含 WinRAR、7-Zip 等所有殼層擴充；其中的 Arke 子選單、上方項目與隱藏的殼層項目由本頁的「自訂 Windows 選單順序」獨立設定，不影響 Arke 自繪選單；關閉則使用 Arke 自繪選單"
+  zh-CN: "在文件或空白处点击右键时，直接弹出 Windows 10 传统菜单，包含 WinRAR、7-Zip 等所有 Shell 扩展；其中的 Arke 子菜单、上方项目和隐藏的 Shell 项由本页的“自定义 Windows 菜单顺序”独立配置，不影响 Arke 自绘菜单；关闭则使用 Arke 自绘菜单"
+  de: Rechtsklick auf Dateien oder leeren Bereich öffnet direkt das klassische Windows-Menü, inklusive WinRAR, 7-Zip und anderer Shell-Erweiterungen; aus verwendet Arkes eigenes Menü
+  es: Al hacer clic derecho en archivos o en un espacio vacío se abre directamente el menú clásico de Windows, con WinRAR, 7-Zip y otras extensiones de Shell; desactivado usa el menú propio de Arke
+  pt-BR: Clicar com o botão direito em arquivos ou em espaço vazio abre diretamente o menu clássico do Windows, incluindo WinRAR, 7-Zip e outras extensões do Shell; desativado usa o menu próprio do Arke
+  ja: ファイルや空白部分を右クリックすると、WinRAR や 7-Zip などのシェル拡張を含む Windows の従来型メニューを直接表示します。オフでは Arke 独自のメニューを使います
+  ru: "Щелчок правой кнопкой по файлам или пустому месту сразу открывает классическое меню Windows, включая WinRAR, 7-Zip и другие расширения оболочки; выключено — используется собственное меню Arke"
+  fr: "Un clic droit sur des fichiers ou un espace vide ouvre directement le menu classique de Windows, avec WinRAR, 7-Zip et les autres extensions Shell ; désactivé, le menu propre à Arke est utilisé"
+  ko: "파일이나 빈 공간을 마우스 오른쪽 버튼으로 클릭하면 WinRAR, 7-Zip 및 기타 셸 확장이 포함된 Windows 클래식 메뉴가 바로 열립니다. 끄면 Arke 자체 메뉴를 사용합니다"
+  th: "คลิกขวาที่ไฟล์หรือพื้นที่ว่างเพื่อเปิดเมนูคลาสสิกของ Windows โดยตรง รวมถึง WinRAR, 7-Zip และส่วนขยาย Shell อื่น ๆ ปิดเพื่อใช้เมนูของ Arke เอง"
+  vi: Nhấp chuột phải vào tệp hoặc vùng trống sẽ mở trực tiếp menu cổ điển của Windows, gồm WinRAR, 7-Zip và các tiện ích Shell khác; tắt để dùng menu riêng của Arke
+  it: Il clic destro su file o spazio vuoto apre direttamente il menu classico di Windows, inclusi WinRAR, 7-Zip e altre estensioni Shell; disattivato usa il menu di Arke
+  pl: Kliknięcie prawym przyciskiem na plikach lub pustym miejscu otwiera bezpośrednio klasyczne menu Windows, w tym WinRAR, 7-Zip i inne rozszerzenia powłoki; wyłączone używa własnego menu Arke
+  uk: "Клацання правою кнопкою на файлах чи порожньому місці одразу відкриває класичне меню Windows, зокрема WinRAR, 7-Zip та інші розширення оболонки; вимкнено — використовується власне меню Arke"
+  sk: Kliknutím pravým tlačidlom na súbory alebo prázdne miesto sa priamo otvorí klasická ponuka Windows vrátane WinRAR, 7-Zip a ďalších rozšírení shellu; vypnuté používa vlastnú ponuku Arke
+  cs: Kliknutím pravým tlačítkem na soubory nebo prázdné místo se přímo otevře klasická nabídka Windows včetně WinRAR, 7-Zip a dalších rozšíření shellu; vypnuto používá vlastní nabídku Arke
+settings.native_menu_font:
+  en: Native menu font
+  zh-TW: 原生選單字型
+  zh-CN: 原生菜单字体
+  de: Schriftart des nativen Menüs
+  es: Fuente del menú nativo
+  pt-BR: Fonte do menu nativo
+  ja: ネイティブ メニューのフォント
+  ru: Шрифт нативного меню
+  fr: Police du menu natif
+  ko: 기본 메뉴 글꼴
+  th: แบบอักษรเมนูพื้นฐาน
+  vi: Phông chữ menu gốc
+  it: Carattere del menu nativo
+  pl: Czcionka natywnego menu
+  uk: Шрифт нативного меню
+  sk: Písmo natívnej ponuky
+  cs: Písmo nativní nabídky
+settings.native_menu_font_default:
+  en: "Default (Segoe UI)"
+  zh-TW: "預設（Segoe UI）"
+  zh-CN: "默认（Segoe UI）"
+  de: "Standard (Segoe UI)"
+  es: "Predeterminada (Segoe UI)"
+  pt-BR: "Padrão (Segoe UI)"
+  ja: "既定 (Segoe UI)"
+  ru: "По умолчанию (Segoe UI)"
+  fr: "Par défaut (Segoe UI)"
+  ko: "기본값 (Segoe UI)"
+  th: "ค่าเริ่มต้น (Segoe UI)"
+  vi: "Mặc định (Segoe UI)"
+  it: "Predefinito (Segoe UI)"
+  pl: "Domyślna (Segoe UI)"
+  uk: "За замовчуванням (Segoe UI)"
+  sk: "Predvolené (Segoe UI)"
+  cs: "Výchozí (Segoe UI)"
+settings.native_menu_font_size:
+  en: Native menu font size
+  zh-TW: 原生選單字型大小
+  zh-CN: 原生菜单字体大小
+  de: Schriftgröße des nativen Menüs
+  es: Tamaño de fuente del menú nativo
+  pt-BR: Tamanho da fonte do menu nativo
+  ja: ネイティブ メニューのフォント サイズ
+  ru: Размер шрифта нативного меню
+  fr: Taille de police du menu natif
+  ko: 기본 메뉴 글꼴 크기
+  th: ขนาดแบบอักษรเมนูพื้นฐาน
+  vi: Cỡ chữ menu gốc
+  it: Dimensione carattere del menu nativo
+  pl: Rozmiar czcionki natywnego menu
+  uk: Розмір шрифту нативного меню
+  sk: Veľkosť písma natívnej ponuky
+  cs: Velikost písma nativní nabídky
+settings.native_menu_size:
+  en: Native menu size (row height)
+  zh-TW: 原生選單大小（列高）
+  zh-CN: 原生菜单大小（行高）
+  de: Größe des nativen Menüs (Zeilenhöhe)
+  es: Tamaño del menú nativo (altura de fila)
+  pt-BR: Tamanho do menu nativo (altura da linha)
+  ja: ネイティブ メニューのサイズ（行の高さ）
+  ru: Размер нативного меню (высота строки)
+  fr: Taille du menu natif (hauteur de ligne)
+  ko: 기본 메뉴 크기(행 높이)
+  th: ขนาดเมนูพื้นฐาน (ความสูงแถว)
+  vi: Kích thước menu gốc (chiều cao dòng)
+  it: Dimensione del menu nativo (altezza riga)
+  pl: Rozmiar natywnego menu (wysokość wiersza)
+  uk: Розмір нативного меню (висота рядка)
+  sk: Veľkosť natívnej ponuky (výška riadka)
+  cs: Velikost nativní nabídky (výška řádku)
+settings.native_menu_order:
+  en: Customize Windows menu order
+  zh-TW: 自訂 Windows 選單順序
+  zh-CN: 自定义 Windows 菜单顺序
+settings.native_menu_order_desc:
+  en: "Order, separators and hidden entries of the native Windows 10 context menu's Arke submenu and leading rows; independent from Arke's own menu configuration"
+  zh-TW: "Windows 10 原始右鍵選單中 Arke 子選單與上方項目的順序、分隔線與隱藏項目；與 Arke 自繪選單的設定互相獨立"
+  zh-CN: "Windows 10 原版右键菜单中 Arke 子菜单和上方项目的顺序、分隔线与隐藏项；与 Arke 自绘菜单的配置相互独立"
 settings.copy_path_style:
   en: Copy path as
   zh-TW: 複製路徑的格式

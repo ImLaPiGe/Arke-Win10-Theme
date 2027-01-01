@@ -158,13 +158,14 @@ pub(crate) use menu::{Cues, access_key_text, access_text, assign_access};
 // The menus of folders and files outside the file list and of a page's items, and the submenus of
 // the window's own menus, which are the file list's menu's.
 pub(crate) use menu::{
-    MenuCommand, PageMenu, PlaceMenu, SideMenu, SideRow, glyph_for, submenu_chevron,
+    MenuCommand, PageMenu, PlaceMenu, SideMenu, SideRow, convert_entries, glyph_for,
+    submenu_chevron,
 };
 // The menus Settings › Context menu shows the order of (#1431).
 pub(crate) use menu::{
     Inside, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
-    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
-    pin_look, widest as widest_menu,
+    action_room, icon_row_holds, menu_built_layout, menu_sample, menu_sample_in, most_buttons,
+    most_buttons_in, pin_is_submenu, pin_look, shell_rows, widest as widest_menu,
 };
 #[cfg(test)]
 pub(crate) use preview::VideoShown;

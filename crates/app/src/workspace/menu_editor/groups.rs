@@ -31,10 +31,10 @@ use gpui::{Entity, Focusable as _, Subscription};
 
 use super::{
     AnyElement, App, Button, ButtonVariant, Change, ClickEvent, Context, Drag, DragMoveEvent,
-    DraggedRow, Editor, FocusHandle, MenuKind, MenuOwner, Pixels, Role, Roving, Settings,
-    SettingsPanel, SettingsStore, SharedString, Shown, ShownRow, Target, Token, WeakEntity, Window,
-    aim, div, edit, hidden_key, icon_owners, in_layout, keep_focus, line_fits, menu_layout,
-    menu_sample, owner_key, owner_of, px, row_h, rows_of, take_drops, theme,
+    DraggedRow, Editor, FocusHandle, MenuKind, MenuOwner, MenuScope, Pixels, Role, Roving,
+    Settings, SettingsPanel, SettingsStore, SharedString, Shown, ShownRow, Target, Token,
+    WeakEntity, Window, aim, div, edit, hidden_key, icon_owners, in_layout, keep_focus, line_fits,
+    menu_layout, menu_sample_in, owner_key, owner_of, px, row_h, rows_of, take_drops, theme,
 };
 use crate::a11y::A11yExt as _;
 use crate::explorer::Inside;
@@ -143,14 +143,20 @@ pub(super) fn fits(owner: &MenuOwner, level: Level) -> bool {
 }
 
 /// `owner` put into the group `key`, last; whether it was.
-pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key: Level) -> bool {
+pub(super) fn put_into(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    owner: &MenuOwner,
+    key: Level,
+) -> bool {
     let Some(key) = key.filter(|_| goes_in(owner)) else {
         return false;
     };
     if key == MORE {
-        return unpin(s, kind, owner);
+        return unpin(s, kind, scope, owner);
     }
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let Some(from) = change.take(owner) else {
         return false;
     };
@@ -163,11 +169,11 @@ pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key:
 }
 
 /// Another program's item `owner` back in "More options", pinned or hidden before; whether it was.
-fn unpin(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
+fn unpin(s: &mut Settings, kind: MenuKind, scope: MenuScope, owner: &MenuOwner) -> bool {
     let (MenuOwner::Pin(text) | MenuOwner::Item(text)) = owner else {
         return false;
     };
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     let hidden = hidden_key(owner);
     change.hidden.retain(|k| Some(k) != hidden.as_ref());
     change.pinned.retain(|pin| pin != text);
@@ -179,10 +185,10 @@ fn unpin(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
 
 /// `owner` taken out of the group it is in, right below the group; out of "More options", pinned
 /// right above it. What it is known by now.
-fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuOwner> {
-    let shown = menu_sample(kind, s);
+fn take_out(s: &mut Settings, kind: MenuKind, scope: MenuScope, owner: &MenuOwner) -> Option<MenuOwner> {
+    let shown = menu_sample_in(kind, s, scope);
     let group = MenuOwner::Entry(level_of(&shown, owner)??);
-    let mut change = Change::of(s, kind);
+    let mut change = Change::of(s, kind, scope);
     if let MenuOwner::Item(_) = owner {
         let from = change.take(owner)?;
         let more = change.index(&MenuOwner::Entry(MORE));
@@ -208,8 +214,8 @@ fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuO
 }
 
 /// A new group in the menu of `kind`, right above "More options", with nothing in it yet: its key.
-fn add(s: &mut Settings, kind: MenuKind) -> &'static str {
-    let mut change = Change::of(s, kind);
+fn add(s: &mut Settings, kind: MenuKind, scope: MenuScope) -> &'static str {
+    let mut change = Change::of(s, kind, scope);
     let name = t!("menuorder.group_new");
     let (layout, key) = menu_layout::with_submenu(&change.layout, &name, &change.hidden);
     change.layout = layout;
@@ -218,16 +224,22 @@ fn add(s: &mut Settings, kind: MenuKind) -> &'static str {
 }
 
 /// The group `key` gone, what was in it in its place.
-fn take_apart(s: &mut Settings, kind: MenuKind, key: &'static str) {
-    let mut change = Change::of(s, kind);
+fn take_apart(s: &mut Settings, kind: MenuKind, scope: MenuScope, key: &'static str) {
+    let mut change = Change::of(s, kind, scope);
     change.layout = menu_layout::taken_apart(&change.layout, key);
     let hidden = hidden_key(&MenuOwner::Entry(key));
     change.hidden.retain(|k| Some(k) != hidden.as_ref());
     change.save(s);
 }
 
-fn rename(s: &mut Settings, kind: MenuKind, key: &str, name: &str) {
-    let mut change = Change::of(s, kind);
+fn rename(
+    s: &mut Settings,
+    kind: MenuKind,
+    scope: MenuScope,
+    key: &str,
+    name: &str,
+) {
+    let mut change = Change::of(s, kind, scope);
     menu_layout::rename_submenu(&mut change.layout, key, name);
     change.save(s);
 }
@@ -471,11 +483,15 @@ fn say(weak: &WeakEntity<SettingsPanel>, text: String, cx: &mut App) {
 
 /// The menu shown now, as the settings make it.
 fn shown_now(weak: &WeakEntity<SettingsPanel>, cx: &mut App) -> Vec<Shown> {
-    let kind = weak
+    let editor = weak
         .upgrade()
-        .and_then(|panel| panel.read(cx).menu_editor.as_ref().map(|e| e.kind));
-    kind.map_or_else(Vec::new, |kind| {
-        menu_sample(kind, &SettingsStore::global(cx).read(cx).settings)
+        .and_then(|panel| panel.read(cx).menu_editor.as_ref().map(|e| (e.kind, e.scope)));
+    editor.map_or_else(Vec::new, |(kind, scope)| {
+        menu_sample_in(
+            kind,
+            &SettingsStore::global(cx).read(cx).settings,
+            scope,
+        )
     })
 }
 
@@ -511,8 +527,8 @@ pub(super) fn into_nearest(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, 
         say(weak, t!("menuorder.main_only").into_owned(), cx);
         return;
     }
-    edit(weak, cx, |s, kind| {
-        put_into(s, kind, owner, to).then(|| said_in(s, to))
+    edit(weak, cx, |s, kind, scope| {
+        put_into(s, kind, scope, owner, to).then(|| said_in(s, scope, to))
     });
     if let MenuOwner::Item(text) = owner {
         keep_focus(weak, owner, &MenuOwner::Pin(text.clone()), cx);
@@ -523,16 +539,16 @@ pub(super) fn into_nearest(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, 
 }
 
 /// The name of the group `key`.
-fn name_of(s: &Settings, key: &str) -> String {
+fn name_of(s: &Settings, scope: MenuScope, key: &str) -> String {
     if key == MORE {
         return t!("menu.more_options").into_owned();
     }
-    menu_layout::submenu_name(&s.menu_layout, key).unwrap_or_default()
+    menu_layout::submenu_name(s.menu_layout_in(scope), key).unwrap_or_default()
 }
 
 /// What screen readers are told of a row put into the group `key`.
-pub(super) fn said_in(s: &Settings, key: Level) -> String {
-    let name = key.map_or_default(|key| name_of(s, key));
+pub(super) fn said_in(s: &Settings, scope: MenuScope, key: Level) -> String {
+    let name = key.map_or_default(|key| name_of(s, scope, key));
     t!("menuorder.group_in", name = name).into_owned()
 }
 
@@ -548,11 +564,12 @@ pub(super) fn toggle_pin(
     let Some(item) = as_item(owner) else {
         // Shown in the menu itself ("Show other programs' items"), it is pinned too.
         if level_of(&shown_now(weak, cx), owner) == Some(None) {
-            edit(weak, cx, |s, _| {
-                if let MenuOwner::Item(text) = owner
-                    && !s.menu_pinned.contains(text)
-                {
-                    s.menu_pinned.push(text.clone());
+            edit(weak, cx, |s, _, scope| {
+                if let MenuOwner::Item(text) = owner {
+                    let pinned = s.menu_pinned_in_mut(scope);
+                    if !pinned.contains(text) {
+                        pinned.push(text.clone());
+                    }
                 }
                 None
             });
@@ -564,8 +581,8 @@ pub(super) fn toggle_pin(
     };
     let had = handle_of(weak, &owner_key(owner), cx).is_some_and(|h| h.is_focused(window));
     let near = above(weak, owner, cx);
-    edit(weak, cx, |s, kind| {
-        unpin(s, kind, owner).then(|| said_in(s, Some(MORE)))
+    edit(weak, cx, |s, kind, scope| {
+        unpin(s, kind, scope, owner).then(|| said_in(s, scope, Some(MORE)))
     });
     keep_focus(weak, owner, &item, cx);
     match in_menu(&shown_now(weak, cx), &item) {
@@ -588,10 +605,10 @@ pub(super) fn out(
     cx: &mut App,
 ) {
     let mut now = None;
-    edit(weak, cx, |s, kind| {
-        now = take_out(s, kind, owner);
+    edit(weak, cx, |s, kind, scope| {
+        now = take_out(s, kind, scope, owner);
         now.is_some()
-            .then(|| t!("menuorder.group_out", name = name_of(s, key)).into_owned())
+            .then(|| t!("menuorder.group_out", name = name_of(s, scope, key)).into_owned())
     });
     if let Some(now) = now.filter(|now| now != owner) {
         keep_focus(weak, owner, &now, cx);
@@ -601,8 +618,8 @@ pub(super) fn out(
 /// "Add group": a new one, open, its name ready to be typed over.
 fn add_new(weak: &WeakEntity<SettingsPanel>, window: &mut Window, cx: &mut App) {
     let mut new = None;
-    edit(weak, cx, |s, kind| {
-        new = Some(add(s, kind));
+    edit(weak, cx, |s, kind, scope| {
+        new = Some(add(s, kind, scope));
         None
     });
     if let Some(key) = new {
@@ -623,9 +640,9 @@ fn ungroup(weak: &WeakEntity<SettingsPanel>, key: &'static str, window: &mut Win
         let after = menu.iter().skip(at + 1).find(row);
         after.or_else(|| menu.iter().take(at).rfind(row)).cloned()
     });
-    edit(weak, cx, |s, kind| {
-        let name = menu_layout::submenu_name(&s.menu_layout, key).unwrap_or_default();
-        take_apart(s, kind, key);
+    edit(weak, cx, |s, kind, scope| {
+        let name = menu_layout::submenu_name(s.menu_layout_in(scope), key).unwrap_or_default();
+        take_apart(s, kind, scope, key);
         Some(t!("menuorder.group_apart_done", name = name).into_owned())
     });
     if let Some(owner) = first.or(next) {
@@ -643,8 +660,12 @@ pub(super) fn name(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let scope = weak
+        .upgrade()
+        .and_then(|panel| panel.read(cx).menu_editor.as_ref().map(|e| e.scope))
+        .unwrap_or(MenuScope::Arke);
     let settings = &SettingsStore::global(cx).read(cx).settings;
-    let Some(now) = menu_layout::submenu_name(&settings.menu_layout, key) else {
+    let Some(now) = menu_layout::submenu_name(settings.menu_layout_in(scope), key) else {
         return;
     };
     let first = new && own(&shown_now(weak, cx)).count() == 1;
@@ -698,11 +719,15 @@ fn named(
     cx.notify();
     // Once the page is free: the change is made to the page's own state too.
     window.defer(cx, move |window, cx| {
+        let scope = weak
+            .upgrade()
+            .and_then(|panel| panel.read(cx).menu_editor.as_ref().map(|e| e.scope))
+            .unwrap_or(MenuScope::Arke);
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        let was = menu_layout::submenu_name(&settings.menu_layout, key);
+        let was = menu_layout::submenu_name(settings.menu_layout_in(scope), key);
         if keep && !typed.is_empty() && was.is_some_and(|was| was != typed) {
-            edit(&weak, cx, |s, kind| {
-                rename(s, kind, key, &typed);
+            edit(&weak, cx, |s, kind, scope| {
+                rename(s, kind, scope, key, &typed);
                 None
             });
         }

@@ -11,7 +11,7 @@ use super::{BACKDROP_ACRYLIC, BACKDROP_KEY, Material, Settings, SidebarSection};
 /// Schema version of the settings file, written in it as `version`. A file without one is version
 /// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
 /// Raising it means adding the step to [`MIGRATIONS`].
-pub(super) const SETTINGS_VERSION: u32 = 5;
+pub(super) const SETTINGS_VERSION: u32 = 6;
 
 /// The migrations, in order: `MIGRATIONS[n]` brings a version-n file to version n + 1. Each gets
 /// the file's bytes (without a BOM) for keys that are no longer fields.
@@ -21,6 +21,7 @@ pub(super) const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usiz
     Settings::migrate_to_3,
     Settings::migrate_to_4,
     Settings::migrate_to_5,
+    Settings::migrate_to_6,
 ];
 
 /// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
@@ -126,6 +127,22 @@ impl Settings {
     /// after this, turning it back on in Settings stays.
     fn migrate_to_5(&mut self, _bytes: &[u8]) {
         self.queue_same_drive = crate::fork_defaults::DEFAULT_QUEUE_SAME_DRIVE;
+    }
+
+    /// Version 5 to 6: the native Windows 10 context menu gets its own menu configuration,
+    /// separate from Arke's own menus. A file written before this split kept one configuration
+    /// for both, so the native menu starts with a copy of the Arke menu configuration (order,
+    /// hidden entries, pinned commands) and can then be customized independently; a file whose
+    /// native configuration is already set keeps it.
+    fn migrate_to_6(&mut self, _bytes: &[u8]) {
+        let untouched = self.native_menu_layout.is_empty()
+            && self.native_menu_hidden.is_empty()
+            && self.native_menu_pinned.is_empty();
+        if untouched {
+            self.native_menu_layout = self.menu_layout.clone();
+            self.native_menu_hidden = self.menu_hidden.clone();
+            self.native_menu_pinned = self.menu_pinned.clone();
+        }
     }
 
     /// "Open folders from other apps in a tab" (`open_external_in_tab`, before 0.7) became single

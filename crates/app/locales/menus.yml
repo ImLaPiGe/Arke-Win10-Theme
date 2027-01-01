@@ -2007,6 +2007,24 @@ menu.new_text_file:
   uk: Новий текстовий документ
   sk: Nový textový dokument
   cs: Nový textový dokument
+menu.open_arke_menu:
+  en: Open Arke menu
+  zh-TW: 開啟 Arke 選單
+  zh-CN: 打开 Arke 菜单
+  de: Arke-Menü öffnen
+  es: Abrir menú de Arke
+  pt-BR: Abrir menu do Arke
+  ja: Arke メニューを開く
+  ru: "Открыть меню Arke"
+  fr: "Ouvrir le menu Arke"
+  ko: "Arke 메뉴 열기"
+  th: "เปิดเมนู Arke"
+  vi: Mở menu Arke
+  it: Apri menu di Arke
+  pl: Otwórz menu Arke
+  uk: Відкрити меню Arke
+  sk: Otvoriť ponuku Arke
+  cs: Otevřít nabídku Arke
 menu.more_options:
   en: More options
   zh-TW: 更多選項

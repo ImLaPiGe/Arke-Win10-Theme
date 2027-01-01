@@ -48,6 +48,7 @@ use super::tabdrag::PlaceRow;
 use gpui::px;
 
 mod actions;
+mod arke_native;
 mod favorites;
 mod foot;
 mod groups;

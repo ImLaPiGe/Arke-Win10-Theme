@@ -7,13 +7,14 @@
 //! draws them). The page's own state is the box a program's path is typed into.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Entity, Window, div, prelude::*};
 
-use super::rows::{card, choice, switch};
+use super::rows::{card, choice, choice_with, set, sub_row, switch};
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
-use crate::settings::{CopyPathStyle, SettingsStore};
+use crate::settings::{CopyPathStyle, MenuScope, SettingsStore};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
@@ -27,6 +28,118 @@ pub(super) fn expand_more(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEl
         switch("expand-more-options", p.s.expand_more_options, |st| {
             st.expand_more_options = !st.expand_more_options;
         }),
+    )
+}
+
+/// "Use the native Windows context menu": show Windows' own classic menu on right-click instead
+/// of Arke's, with every shell extension's items (WinRAR, 7-Zip, cloud drives, ...).
+pub(super) fn native_windows(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Menu,
+        t!("settings.native_context_menu"),
+        Some(t!("settings.native_context_menu_desc")),
+        switch("native-context-menu", p.s.native_context_menu, |st| {
+            st.native_context_menu = !st.native_context_menu;
+        }),
+    )
+}
+
+/// Font family of the native Windows context menu (a line under its switch).
+pub(super) fn native_menu_font(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let fonts = Rc::clone(&p.panel.fonts);
+    let mut options: Vec<(usize, Cow<'static, str>)> =
+        vec![(0, t!("settings.native_menu_font_default"))];
+    options.extend(
+        fonts
+            .iter()
+            .enumerate()
+            .map(|(ix, name)| (ix + 1, Cow::Owned(name.to_string()))),
+    );
+    let mut current = fonts
+        .iter()
+        .position(|name| name.as_ref() == p.s.native_menu_font)
+        .map_or(0, |ix| ix + 1);
+    let custom = if current == 0 && !p.s.native_menu_font.is_empty() {
+        let name = p.s.native_menu_font.clone();
+        let ix = options.len();
+        options.push((ix, Cow::Owned(name.clone())));
+        current = ix;
+        Some(name)
+    } else {
+        None
+    };
+    let click_fonts = Rc::clone(&fonts);
+    sub_row(
+        t!("settings.native_menu_font"),
+        choice_with(
+            "native-menu-font",
+            &options,
+            current,
+            move |ix: usize, cx| {
+                let fonts = Rc::clone(&click_fonts);
+                let custom = custom.clone();
+                set(cx, move |st| {
+                    if ix == 0 {
+                        st.native_menu_font.clear();
+                    } else if let Some(name) = fonts.get(ix - 1) {
+                        st.native_menu_font = name.to_string();
+                    } else if let Some(name) = custom.as_ref() {
+                        st.native_menu_font = name.clone();
+                    }
+                });
+            },
+            None,
+            p.ui,
+        ),
+    )
+}
+
+/// Choices for a pixel size setting, including the configured value if it is not listed.
+fn pixel_options(values: &[u16], current: u16) -> Vec<(u16, Cow<'static, str>)> {
+    let mut options: Vec<(u16, Cow<'static, str>)> = values
+        .iter()
+        .map(|&value| (value, Cow::Owned(format!("{value} px"))))
+        .collect();
+    if !options.iter().any(|(value, _)| *value == current) {
+        options.push((current, Cow::Owned(format!("{current} px"))));
+        options.sort_by_key(|(value, _)| *value);
+    }
+    options
+}
+
+/// Font size of the native Windows context menu, in logical pixels.
+pub(super) fn native_menu_font_size(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let options = pixel_options(
+        &[10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28],
+        p.s.native_menu_font_size,
+    );
+    sub_row(
+        t!("settings.native_menu_font_size"),
+        choice(
+            "native-menu-font-size",
+            &options,
+            p.s.native_menu_font_size,
+            |st, v: u16| st.native_menu_font_size = v,
+            p.ui,
+        ),
+    )
+}
+
+/// Row height (menu item size) of the native Windows context menu, in logical pixels.
+pub(super) fn native_menu_size(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let options = pixel_options(
+        &[16, 18, 20, 21, 22, 24, 26, 28, 30, 32, 36, 40],
+        p.s.native_menu_row_height,
+    );
+    sub_row(
+        t!("settings.native_menu_size"),
+        choice(
+            "native-menu-size",
+            &options,
+            p.s.native_menu_row_height,
+            |st, v: u16| st.native_menu_row_height = v,
+            p.ui,
+        ),
     )
 }
 
@@ -65,7 +178,24 @@ pub(super) fn customize(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEle
             "menu-order-edit",
             t!("menuorder.edit"),
             cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
-                this.open_menu_editor(window, cx);
+                this.open_menu_editor(MenuScope::Arke, window, cx);
+            }),
+        ),
+    )
+}
+
+/// "Customize Windows menu order": the native Windows 10 context menu's own configuration page,
+/// separate from Arke's own menus.
+pub(super) fn native_customize(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::ViewList,
+        t!("settings.native_menu_order"),
+        Some(t!("settings.native_menu_order_desc")),
+        super::rows::text_button(
+            "native-menu-order-edit",
+            t!("menuorder.edit"),
+            cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
+                this.open_menu_editor(MenuScope::Native, window, cx);
             }),
         ),
     )

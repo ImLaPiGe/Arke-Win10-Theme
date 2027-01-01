@@ -226,7 +226,8 @@ settings! {
         show_type show_size show_extension show_attributes show_link_target show_dimensions
         show_length show_bitrate decimal_sizes kb_sizes tray_icon
         menu_pin_owners menu_pin_verbs
-        menu_pin_types menu_pin_seen pin_hint_seen expand_more_options more_options_rows mft_list
+        menu_pin_types menu_pin_seen pin_hint_seen expand_more_options native_context_menu more_options_rows mft_list
+        native_menu_font native_menu_font_size native_menu_row_height native_embed_arke
         shortcuts update_auto update_checked update_dismissed update_route
         redirection_guard_by_policy taskbar_pins_id whats_new_auto whats_new_seen
         whats_new_previewed autostart start_menu start_menu_offered
@@ -241,7 +242,8 @@ settings! {
         remote_places insecure_http hidden_places place_order tags column_order
         sidebar_order pane_bar_order pane_bar_hidden nav_hidden nav_sidebar_top nav_pane_bar
         home_hidden home_folded
-        menu_hidden menu_order menu_layout menu_pinned recent_commands open_with_extra;
+        menu_hidden menu_order menu_layout menu_pinned recent_commands open_with_extra
+        native_menu_hidden native_menu_layout native_menu_pinned native_main_layout;
     unset_or_lists:
         favorites quick_access_seen sidebar_foot;
     sections:

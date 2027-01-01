@@ -1145,6 +1145,8 @@ pub(crate) struct MarkSource {
     pub(crate) versions: bool,
 }
 
+pub(crate) use crate::native_menu_ext::{NativeMenuOutcome, NativeMenuStyle};
+
 pub(crate) trait Shell: Send + Sync + 'static {
     /// Last access time and space on disk of an item. Reads attributes only: a cloud file that is
     /// not on this device is never downloaded. Background thread.
@@ -1860,6 +1862,23 @@ pub(crate) trait Shell: Send + Sync + 'static {
         client_point: (i32, i32),
         owner: Option<WindowRef>,
     ) -> Result<(), ShellError>;
+    /// Shows the Windows context menu itself (the classic File Explorer menu, with every shell
+    /// extension's items) for `paths`, and runs the chosen item. With `background`, `paths` is one
+    /// folder and its empty-space menu is shown. Blocks until the menu closes: background thread.
+    /// `client_point`: physical pixels in Arke's client area where the menu opens; `owner`: Arke's
+    /// window. Returns whether a command was chosen and run.
+    fn native_context_menu(
+        &self,
+        paths: &[PathBuf],
+        background: bool,
+        extended: bool,
+        client_point: (i32, i32),
+        owner: Option<WindowRef>,
+        style: NativeMenuStyle,
+    ) -> Result<NativeMenuOutcome, ShellError> {
+        let _ = (paths, background, extended, client_point, owner, style);
+        Err(ShellError::Unsupported)
+    }
     /// Opens the system's share panel over `owner` for `files`, called `title` there, as
     /// [`SHARE_VERB`] in the Windows menu does for a window of File Explorer's. Returns at once.
     /// UI thread.

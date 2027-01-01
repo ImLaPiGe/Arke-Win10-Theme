@@ -9,9 +9,10 @@
 
 #[cfg(windows)]
 pub(crate) use super::windows::menu::{
-    OpenContext, ReadTiming, fill_submenu, flush_clipboard, invoke, leave_warming, open_context,
-    query, query_drop_handler, query_handler, query_timed, release, set_open_context, warm,
-    warm_send_to, whole_read_stuck,
+    NativeExtraEntry, NativeExtraMenu, NativeOutcome, NativeStyle, OpenContext, ReadTiming,
+    fill_submenu,
+    flush_clipboard, invoke, leave_warming, native, open_context, query, query_drop_handler,
+    query_handler, query_timed, release, set_open_context, warm, warm_send_to, whole_read_stuck,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::menu_parts::{blocked_extensions, drop_handlers, handlers};

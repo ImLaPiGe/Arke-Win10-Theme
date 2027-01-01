@@ -202,16 +202,26 @@ pub(crate) fn built_layout(kind: MenuKind, own: &[CustomCommand], pinned: &[Stri
 
 /// The menu of `kind` as the settings `settings` make it: the rows turned off left out (they are
 /// in Settings' box), the icon row first, as the menu opening down from the pointer has it.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
-    let pinned = &settings.menu_pinned;
+    sample_in(kind, settings, crate::settings::MenuScope::Arke)
+}
+
+/// [`sample`], reading the menu configuration of `scope`.
+pub(crate) fn sample_in(
+    kind: MenuKind,
+    settings: &Settings,
+    scope: crate::settings::MenuScope,
+) -> Vec<Shown> {
+    let pinned = settings.menu_pinned_in(scope);
     let own = crate::custom_commands::keys(&settings.commands);
-    let plan = menu_layout::plan(&settings.menu_layout, &own, pinned);
+    let plan = menu_layout::plan(settings.menu_layout_in(scope), &own, pinned);
     let mut built = kind.built_with(&settings.commands);
     if !settings.tags_on {
         built.retain(|entry| !is_tags(entry));
     }
     let layout = if plan.is_some() {
-        menu_layout::resolve(&settings.menu_layout, &own, pinned)
+        menu_layout::resolve(settings.menu_layout_in(scope), &own, pinned)
     } else {
         menu_layout::of_menu(built.iter().map(order_slot), &own, pinned)
     };
@@ -222,18 +232,19 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
         }
         None => built,
     };
-    entries = hide_entries(entries, &settings.menu_hidden);
+    let hidden = settings.menu_hidden_in(scope);
+    entries = hide_entries(entries, hidden);
     decorate(&mut entries);
     // The places the rows have in the layout, as built too: what a drag moves.
     let own_plan = Plan::of(&layout);
     let places: &Plan = plan.as_deref().unwrap_or(&own_plan);
-    let named = places.names_buttons(&settings.menu_hidden);
+    let named = places.names_buttons(hidden);
     let mut icons = take_buttons(&mut entries, places, named);
     let more = entries
         .iter()
         .position(|e| matches!(e, MenuEntry::Submenu { shell: true, .. }));
     // Other programs' items in the box, pinned ones too, which keep their place in the layout.
-    let hidden = settings.menu_hidden.iter();
+    let hidden = hidden.iter();
     let hidden: Vec<&str> = hidden.filter_map(|h| menu_layout::item_of(h)).collect();
     let mut others = if more.is_some() {
         others_items(kind, pinned, &hidden)
@@ -267,7 +278,11 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     // The submenus, those with nothing in this menu too.
     let mut submenus: Vec<(&'static str, Inside)> = Vec::new();
     for (submenu, added) in places.submenus().iter().zip(inside) {
-        if settings.menu_hidden.iter().any(|key| key == submenu.key) {
+        if settings
+            .menu_hidden_in(scope)
+            .iter()
+            .any(|key| key == submenu.key)
+        {
             continue;
         }
         let row = (entries.iter_mut()).find(|entry| entry.own_submenu() == Some(submenu.key));
@@ -326,6 +341,32 @@ fn others_items(kind: MenuKind, pinned: &[String], hidden: &[&str]) -> Inside {
     }
 }
 
+/// The other programs' rows of a menu of `kind` as last seen, in Windows' order and with the
+/// separators between their groups, for the native menu preview.
+pub(crate) fn shell_rows(kind: MenuKind) -> Vec<Shown> {
+    let key = match kind {
+        MenuKind::Folder => "Directory",
+        MenuKind::Side => "Directory|place",
+        MenuKind::Background => r"Directory\Background",
+        MenuKind::File
+        | MenuKind::Several
+        | MenuKind::Archive
+        | MenuKind::Remote
+        | MenuKind::Search => "*",
+    };
+    let Some(layout) = crate::menu_rows::recall(key) else {
+        return Vec::new();
+    };
+    layout
+        .places
+        .iter()
+        .map(|place| match place {
+            crate::menu_rows::Place::Line => Shown::Line(None),
+            crate::menu_rows::Place::Row(row) => Shown::Row(item_row(row)),
+        })
+        .collect()
+}
+
 /// Takes the icon row out of `entries`: its buttons, each with its place in it.
 fn take_buttons(
     entries: &mut Vec<MenuEntry>,
@@ -356,8 +397,16 @@ fn icon_row(mut buttons: Vec<(usize, ShownButton)>) -> Option<Shown> {
 /// How many buttons the icon row has in the menu that has the most, the way `settings` have them:
 /// one line holds so many (`render::icon_row_holds`).
 pub(crate) fn most_buttons(settings: &Settings) -> usize {
+    most_buttons_in(settings, crate::settings::MenuScope::Arke)
+}
+
+/// [`most_buttons`], reading the menu configuration of `scope`.
+pub(crate) fn most_buttons_in(
+    settings: &Settings,
+    scope: crate::settings::MenuScope,
+) -> usize {
     let count = |kind| {
-        let mut shown = sample(kind, settings).into_iter();
+        let mut shown = sample_in(kind, settings, scope).into_iter();
         shown.find_map(|place| match place {
             Shown::Icons(buttons) => Some(buttons.len()),
             Shown::Row(_) | Shown::Line(_) => None,

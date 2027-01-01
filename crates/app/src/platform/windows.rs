@@ -79,7 +79,7 @@ pub(crate) const fn tree_watch_is_free() -> bool {
 
 use crate::shell::WindowRef;
 use crate::shell::{
-    ClipboardFiles, CloudPin, CloudThumb, FileOp, KnownFolder, OpOutcome, Place, PlaceKind,
+    ClipboardFiles, CloudPin, CloudThumb, FileOp, KnownFolder, NativeMenuOutcome, NativeMenuStyle, OpOutcome, Place, PlaceKind,
     RegionalPart, Shell, ShellError,
 };
 
@@ -2087,6 +2087,19 @@ impl Shell for WinShell {
     ) -> Result<(), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::shell_host::invoke(session, id, client_point, owner)
+    }
+
+    fn native_context_menu(
+        &self,
+        paths: &[PathBuf],
+        background: bool,
+        extended: bool,
+        client_point: (i32, i32),
+        owner: Option<WindowRef>,
+        style: NativeMenuStyle,
+    ) -> Result<NativeMenuOutcome, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::shell_host::native_menu(paths, background, extended, client_point, owner, style)
     }
 
     fn share(

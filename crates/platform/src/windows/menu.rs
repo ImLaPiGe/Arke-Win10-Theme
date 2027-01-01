@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! "More options": reads the Windows context menu, including third-party shell extensions,
-//! so Arke can draw it itself.
+//! - **Arke's own menu** ([`query`]): the Windows context menu, including third-party shell
+//!   extensions, is read and sent back so Arke can draw it itself.
+//! - **Windows' own menu** ([`native`]): the same `IContextMenu` is shown with `TrackPopupMenu`, so
+//!   Windows draws it and draws and runs every item itself, as File Explorer does.
 //!
 //! Runs only inside the menu host (`arke.exe --shell-host`, see `shell_host.rs`), because
 //! reading the menu loads extensions that must stay out of Arke's process. The menu is built
-//! with `IContextMenu::QueryContextMenu` but never shown; each item's text, icon, submenu and
-//! state is read and sent back. A chosen item is run with `InvokeCommand` on the same
-//! `IContextMenu`.
+//! with `IContextMenu::QueryContextMenu`; for Arke's own menu each item's text, icon, submenu and
+//! state is read and sent back, for Windows' own menu it is shown as it is. A chosen item is run
+//! with `InvokeCommand` on the same `IContextMenu`.
 //!
 //! Everything runs on one long-lived STA thread that keeps pumping messages: some extensions
 //! continue via messages after `InvokeCommand` returns (e.g. Send to > Compressed folder) and
@@ -33,14 +35,28 @@
 //! - invoked, it stays for that command, for extensions that go on through messages or call back
 //!   into it from threads of their own, until the process exits (#1877).
 
+mod native_extra;
+pub use native_extra::{NativeExtraEntry, NativeExtraMenu, NativeOutcome, NativeStyle};
+
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_FAILED, WPARAM};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, HBITMAP};
+use windows::Win32::Foundation::{
+    COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_FAILED, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, AlphaBlend, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_GRAYTEXT,
+    COLOR_MENUTEXT, ClientToScreen, CreateCompatibleDC, CreateDIBSection, CreateFontW,
+    CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_NORMAL, FillRect,
+    GetDC, GetSysColor, GetTextExtentPoint32W, HBRUSH, HBITMAP, HDC, HFONT,
+    HGDIOBJ, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+};
 use windows::Win32::System::Com::{
     APTTYPE, APTTYPE_MAINSTA, APTTYPE_STA, APTTYPEQUALIFIER, CLSCTX_INPROC_SERVER, CLSIDFromString,
     CoCreateInstance, CoGetApartmentType, IDataObject,
@@ -50,20 +66,26 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent};
+use windows::Win32::UI::Controls::{
+    DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_DISABLED, ODS_HOTLIGHT, ODS_SELECTED, ODT_MENU,
+};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE, CMINVOKECOMMANDINFO,
+    CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE, CMINVOKECOMMANDINFO,
     CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, ILFindLastID,
     ILFree, IShellExtInit, IShellFolder, IShellItemArray, SHBindToParent,
     SHCreateShellItemArrayFromIDLists, SHGetDesktopFolder, SHParseDisplayName,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetMenuItemCount, GetMenuItemInfoW, HMENU, IsMenu, IsWindow, MENUITEMINFOW, MFS_CHECKED,
-    MFS_DEFAULT, MFS_DISABLED, MFT_BITMAP, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP,
-    MIIM_CHECKMARKS, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    RegisterClassW, SW_SHOWNORMAL, TranslateMessage, WINDOW_EX_STYLE, WM_DRAWITEM,
+    GetForegroundWindow, GetMenuItemCount, GetMenuItemInfoW, HMENU, InsertMenuItemW, IsMenu,
+    IsWindow, MENUINFO, MENU_ITEM_STATE, MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED,
+    MFT_BITMAP, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_DATA, MIIM_FTYPE,
+    MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MIM_BACKGROUND, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
+    SW_SHOWNORMAL, SetForegroundWindow, SetMenuInfo,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WM_DRAWITEM,
     WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
@@ -151,6 +173,18 @@ enum Request {
         client_point: (i32, i32),
         owner: Option<WindowRef>,
         done: flume::Sender<Result<(), PlatformError>>,
+    },
+    /// Shows the Windows context menu for `paths` natively, as File Explorer does, and runs the
+    /// chosen command. `done` carries whether a command ran; answered once the menu closes.
+    Native {
+        paths: Vec<PathBuf>,
+        background: bool,
+        extended: bool,
+        /// Physical pixels in the Arke window's client area.
+        client_point: (i32, i32),
+        owner: Option<WindowRef>,
+        style: NativeStyle,
+        done: flume::Sender<Result<NativeOutcome, PlatformError>>,
     },
     Release(u64),
     /// Release a single extension's menu, `thread` being the thread asked: it goes to [`IDLE`]
@@ -560,6 +594,35 @@ pub fn query_timed(
         .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
 }
 
+/// Shows the Windows context menu for `paths` natively (`TrackPopupMenu`), as File Explorer's
+/// classic menu: items added by shell extensions (WinRAR, 7-Zip, cloud drives, ...) are drawn and
+/// handled by Windows itself. Blocks until the menu closes, so call from a background thread.
+/// `client_point` is where the right click happened (physical pixels in Arke's client area);
+/// `owner` is Arke's window. Returns whether a command was run.
+pub fn native(
+    paths: &[PathBuf],
+    background: bool,
+    extended: bool,
+    client_point: (i32, i32),
+    owner: Option<WindowRef>,
+    style: NativeStyle,
+) -> Result<NativeOutcome, PlatformError> {
+    let thread = menu_thread().ok_or(PlatformError::MenuThreadStart)?;
+    let (done, result) = flume::bounded(1);
+    thread.send(Request::Native {
+        paths: paths.to_vec(),
+        background,
+        extended,
+        client_point,
+        owner,
+        style,
+        done,
+    })?;
+    result
+        .recv()
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
+}
+
 /// Invokes a menu item. Commands may open windows or run long, so call from a background thread.
 pub fn invoke(
     session: u64,
@@ -819,6 +882,19 @@ fn handle(request: Request, window: HWND) {
             // make a command that ran look failed (#949).
             drop(current);
         }
+        Request::Native {
+            paths,
+            background,
+            extended,
+            client_point,
+            owner,
+            style,
+            done,
+        } => {
+            CURRENT.with(|c| c.borrow_mut().take());
+            let result = show_native_in(&paths, background, extended, client_point, owner, &style, window);
+            let _ = done.send(result);
+        }
         Request::FillSubmenu {
             session,
             index,
@@ -899,7 +975,720 @@ fn forward_menu_msg(
         .map(|()| LRESULT(0))
 }
 
+thread_local! {
+    /// The owner-drawn copy of the native menu shown in this process (`show_native_in`), alive
+    /// only while `TrackPopupMenu` runs. It uses the file list's text size (14 at 100%) and compact
+    /// row height (21 at 100%), scaled by the system DPI, while Windows still runs the items.
+    static DISPLAY: RefCell<Option<NativeDisplay>> = const { RefCell::new(None) };
+}
+
+/// One owner-drawn row of the native menu.
+struct NativeItem {
+    label: Vec<u16>,
+    width: u32,
+    enabled: bool,
+    default: bool,
+    checked: bool,
+    submenu: bool,
+    icon: Option<NativeIcon>,
+}
+
+impl Drop for NativeItem {
+    fn drop(&mut self) {
+        if let Some(icon) = &self.icon
+            && !icon.bitmap.is_invalid()
+        {
+            // SAFETY: the bitmap was created for this item and is no longer selected anywhere.
+            let _ = unsafe { DeleteObject(HGDIOBJ(icon.bitmap.0)) };
+        }
+    }
+}
+
+struct NativeIcon {
+    bitmap: HBITMAP,
+    width: i32,
+    height: i32,
+}
+
+struct SubmenuState {
+    lazy: Option<u32>,
+    filled: bool,
+}
+
+struct NativeDisplay {
+    top: HMENU,
+    session: u64,
+    items: Vec<Box<NativeItem>>,
+    item_ptrs: HashSet<usize>,
+    all_menus: HashSet<usize>,
+    submenus: HashMap<usize, SubmenuState>,
+    font: HFONT,
+    bold: HFONT,
+    /// Menu background (#F3F3F3, matching Arke's light ground) for items and the menu surface.
+    background: HBRUSH,
+    /// White row fill for the row under the pointer or keys; text keeps its normal color.
+    highlight: HBRUSH,
+    measure_dc: HDC,
+    row_h: i32,
+    icon_px: i32,
+    left_pad: i32,
+    gap: i32,
+    right_pad: i32,
+    chevron_w: i32,
+}
+
+impl Drop for NativeDisplay {
+    fn drop(&mut self) {
+        // SAFETY: the popup and its submenus are no longer shown; DestroyMenu frees the submenus
+        // attached to it as well.
+        let _ = unsafe { DestroyMenu(self.top) };
+        // SAFETY: fonts created for this display and no longer selected into any DC.
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.font.0)) };
+        // SAFETY: as above.
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.bold.0)) };
+        // SAFETY: brush created for this display and no longer selected into any DC.
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.background.0)) };
+        // SAFETY: as above.
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.highlight.0)) };
+        // SAFETY: matching GetDC(None) in `build`.
+        let _ = unsafe { ReleaseDC(None, self.measure_dc) };
+    }
+}
+
+impl NativeDisplay {
+    fn build(
+        session: u64,
+        entries: Vec<ShellMenuEntry>,
+        window: HWND,
+        style: &NativeStyle,
+    ) -> Result<Self, PlatformError> {
+        let entries = native_extra::filter_shell(entries, &style.hidden);
+        // SAFETY: plain query on the menu host's window; 0 falls back to 96 DPI.
+        let dpi = unsafe { GetDpiForWindow(window) };
+        let dpi = if dpi == 0 { 96 } else { dpi };
+        let scale = f64::from(dpi) / 96.0;
+        let px = |logical: f64| -> i32 { (logical * scale).round().max(1.0) as i32 };
+        let font_logical = f64::from(style.font_size).clamp(8.0, 40.0);
+        // Leave room for the glyphs above and below, so a small row never clips its text.
+        let row_logical = f64::from(style.row_height)
+            .clamp(14.0, 64.0)
+            .max(font_logical + 4.0);
+        let geometry = row_logical / 21.0;
+        let row_h = px(row_logical);
+        let font_px = px(font_logical);
+        // Shell menu icons come at the system small-icon size for this DPI; keep that size so they
+        // are drawn 1:1 and don't blur when the row height or font size is increased.
+        let icon_px = px(16.0);
+        let left_pad = px(8.0 * geometry);
+        let gap = px(8.0 * geometry);
+        let right_pad = px(12.0 * geometry);
+        let chevron_w = px(8.0 * geometry);
+        let face = match style.font.trim() {
+            "" => "Segoe UI",
+            name => name,
+        };
+        let mut face: Vec<u16> = face.encode_utf16().chain(std::iter::once(0)).collect();
+        let face_ptr = PCWSTR(face.as_mut_ptr());
+
+        // SAFETY: creates an empty display popup; NativeDisplay::drop destroys it.
+        let top = unsafe { CreatePopupMenu()? };
+        // SAFETY: `face` is a live nul-terminated UTF-16 string; the font is freed on drop.
+        let font = unsafe {
+            CreateFontW(
+                -font_px,
+                0,
+                0,
+                0,
+                FW_NORMAL.0.cast_signed(),
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                face_ptr,
+            )
+        };
+        // SAFETY: as above, Arke's semibold weight for the default item.
+        let bold = unsafe {
+            CreateFontW(
+                -font_px,
+                0,
+                0,
+                0,
+                600,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                face_ptr,
+            )
+        };
+        // SAFETY: screen DC used only to measure text width; released on drop.
+        let measure_dc = unsafe { GetDC(None) };
+        // SAFETY: plain solid brush for the menu surface; deleted on drop.
+        let background = unsafe { CreateSolidBrush(COLORREF(0x00F3_F3F3)) };
+        // SAFETY: plain solid brush for the selected row (#FFFFFF); deleted on drop.
+        let highlight = unsafe { CreateSolidBrush(COLORREF(0x00FF_FFFF)) };
+        if font.is_invalid()
+            || bold.is_invalid()
+            || measure_dc.is_invalid()
+            || background.is_invalid()
+            || highlight.is_invalid()
+        {
+            // SAFETY: only the handles created above are freed.
+            unsafe {
+                let _ = DestroyMenu(top);
+                if !font.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(font.0));
+                }
+                if !bold.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(bold.0));
+                }
+                if !measure_dc.is_invalid() {
+                    let _ = ReleaseDC(None, measure_dc);
+                }
+                if !background.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(background.0));
+                }
+                if !highlight.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(highlight.0));
+                }
+            }
+            return Err(PlatformError::Host("native menu drawing".into()));
+        }
+        let top_key = top.0 as usize;
+        let mut display = Self {
+            top,
+            session,
+            items: Vec::new(),
+            item_ptrs: HashSet::new(),
+            all_menus: HashSet::from([top_key]),
+            submenus: HashMap::new(),
+            font,
+            bold,
+            background,
+            highlight,
+            measure_dc,
+            row_h,
+            icon_px,
+            left_pad,
+            gap,
+            right_pad,
+            chevron_w,
+        };
+        display.set_background(top);
+        let rows = native_extra::rows(
+            &style.leading,
+            &style.top_extra,
+            style.extra.as_ref(),
+            &entries,
+        );
+        // The user's main-menu order covers the shell's rows and the Arke rows embedded in the
+        // main menu, so apply it after both are known and before either is appended.
+        let mut main = entries;
+        main.extend(rows.top_extra);
+        let main = native_extra::apply_main_layout(main, &style.main_layout);
+        display.append_entries(top, rows.leading)?;
+        display.append_entries(top, main)?;
+        display.append_entries(top, rows.trailing)?;
+        Ok(display)
+    }
+
+    /// Gives a popup the same #F3F3F3 surface as the owner-drawn rows (the system draws margins
+    /// and separators with this brush).
+    fn set_background(&self, hmenu: HMENU) {
+        let info = MENUINFO {
+            cbSize: size_of::<MENUINFO>() as u32,
+            fMask: MIM_BACKGROUND,
+            hbrBack: self.background,
+            ..Default::default()
+        };
+        // SAFETY: hmenu is live and owned by this display; background outlives the menu.
+        let _ = unsafe { SetMenuInfo(hmenu, &raw const info) };
+    }
+
+    fn text_width(&self, text: &[u16], bold: bool) -> i32 {
+        // SAFETY: measure_dc is live; the font handles were created above.
+        let old = unsafe {
+            SelectObject(
+                self.measure_dc,
+                HGDIOBJ(if bold { self.bold.0 } else { self.font.0 }),
+            )
+        };
+        let mut size = SIZE::default();
+        // SAFETY: text and size outlive the call.
+        let _ = unsafe { GetTextExtentPoint32W(self.measure_dc, text, &raw mut size) };
+        // SAFETY: restores the DC's previous font.
+        let _ = unsafe { SelectObject(self.measure_dc, old) };
+        size.cx.max(0)
+    }
+
+    fn append_entries(
+        &mut self,
+        hmenu: HMENU,
+        entries: Vec<ShellMenuEntry>,
+    ) -> Result<(), PlatformError> {
+        for entry in entries {
+            match entry {
+                ShellMenuEntry::Separator => {
+                    let info = MENUITEMINFOW {
+                        cbSize: size_of::<MENUITEMINFOW>() as u32,
+                        fMask: MIIM_FTYPE,
+                        fType: MFT_SEPARATOR,
+                        ..Default::default()
+                    };
+                    let pos = self.next_pos(hmenu);
+                    // SAFETY: hmenu is a live popup owned by this display.
+                    unsafe { InsertMenuItemW(hmenu, pos, true, &raw const info) }?;
+                }
+                ShellMenuEntry::Submenu {
+                    label,
+                    access,
+                    enabled,
+                    icon,
+                    children,
+                    lazy,
+                } => {
+                    // SAFETY: creates a submenu owned by its parent once attached below.
+                    let sub = unsafe { CreatePopupMenu()? };
+                    self.all_menus.insert(sub.0 as usize);
+                    self.set_background(sub);
+                    let has_children = !children.is_empty();
+                    self.submenus.insert(
+                        sub.0 as usize,
+                        SubmenuState {
+                            lazy,
+                            filled: has_children || lazy.is_none(),
+                        },
+                    );
+                    if has_children {
+                        self.append_entries(sub, children)?;
+                    }
+                    let icon = icon.as_ref().and_then(native_icon);
+                    let (item, mnemonic) =
+                        self.make_item(&label, access, enabled, false, false, true, icon);
+                    self.push_item(hmenu, item, mnemonic, 0, Some(sub))?;
+                }
+                ShellMenuEntry::Item {
+                    id,
+                    verb: _,
+                    label,
+                    access,
+                    enabled,
+                    checked,
+                    default,
+                    icon,
+                } => {
+                    let icon = icon.as_ref().and_then(native_icon);
+                    let (item, mnemonic) =
+                        self.make_item(&label, access, enabled, checked, default, false, icon);
+                    self.push_item(hmenu, item, mnemonic, id, None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn next_pos(&self, hmenu: HMENU) -> u32 {
+        // SAFETY: plain query on a live menu.
+        let count = unsafe { GetMenuItemCount(Some(hmenu)) };
+        u32::try_from(count.max(0)).unwrap_or(0)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "one menu row's fields")]
+    fn make_item(
+        &self,
+        label: &str,
+        access: Option<Access>,
+        enabled: bool,
+        checked: bool,
+        default: bool,
+        submenu: bool,
+        icon: Option<NativeIcon>,
+    ) -> (NativeItem, Vec<u16>) {
+        // The shell's label is clean (no `&` marker); Windows 10 writes CJK access keys as
+        // "(O)" after the text (`drawn_text`), while letter keys stay inline.
+        let display = match access {
+            Some(acc) if acc.at.is_none() => format!("{label}({})", acc.key),
+            _ => label.to_owned(),
+        };
+        let mnemonic = match access {
+            Some(acc) => match acc.at {
+                Some(at) if at < label.len() && label.is_char_boundary(at) => {
+                    format!("{}&{}", &label[..at], &label[at..])
+                }
+                Some(_) => format!("&{label}"),
+                None => format!("{label}(&{})", acc.key),
+            },
+            None => label.replace('&', "&&"),
+        };
+        let label_utf16: Vec<u16> = display.encode_utf16().collect();
+        let mnemonic_utf16: Vec<u16> = mnemonic.encode_utf16().collect();
+        let text_w = self.text_width(&label_utf16, default);
+        let mut width = self.left_pad + self.icon_px + self.gap + text_w + self.right_pad;
+        if submenu {
+            width += self.gap + self.chevron_w;
+        }
+        let item = NativeItem {
+            label: label_utf16,
+            width: u32::try_from(width.max(32)).unwrap_or(u32::MAX),
+            enabled,
+            default,
+            checked,
+            submenu,
+            icon,
+        };
+        (item, mnemonic_utf16)
+    }
+
+    fn push_item(
+        &mut self,
+        hmenu: HMENU,
+        item: NativeItem,
+        mut mnemonic: Vec<u16>,
+        id: u32,
+        submenu: Option<HMENU>,
+    ) -> Result<(), PlatformError> {
+        let boxed = Box::new(item);
+        let ptr = (&*boxed as *const NativeItem) as usize;
+        let enabled = boxed.enabled;
+        let checked = boxed.checked;
+        let default = boxed.default;
+        self.items.push(boxed);
+        self.item_ptrs.insert(ptr);
+
+        let mut state = 0u32;
+        if !enabled {
+            state |= MFS_DISABLED.0;
+        }
+        if checked {
+            state |= MFS_CHECKED.0;
+        }
+        if default {
+            state |= MFS_DEFAULT.0;
+        }
+        let info = MENUITEMINFOW {
+            cbSize: size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_STRING | MIIM_SUBMENU | MIIM_DATA,
+            fType: MFT_OWNERDRAW,
+            fState: MENU_ITEM_STATE(state),
+            wID: id,
+            hSubMenu: submenu.unwrap_or_default(),
+            dwItemData: ptr,
+            dwTypeData: PWSTR(mnemonic.as_mut_ptr()),
+            cch: u32::try_from(mnemonic.len()).unwrap_or(0),
+            ..Default::default()
+        };
+        let pos = self.next_pos(hmenu);
+        // SAFETY: hmenu is live; mnemonic and info outlive the call; `ptr` refers to the boxed
+        // item now owned by `self.items`, whose heap address stays put as the Vec grows.
+        unsafe { InsertMenuItemW(hmenu, pos, true, &raw const info) }?;
+        Ok(())
+    }
+
+    fn measure(&self, item_data: usize) -> Option<(u32, u32)> {
+        if !self.item_ptrs.contains(&item_data) {
+            return None;
+        }
+        // SAFETY: the pointer came from a live boxed NativeItem in `self.items`.
+        let item = unsafe { &*(item_data as *const NativeItem) };
+        Some((item.width, self.row_h as u32))
+    }
+
+    fn draw(&self, draw: &DRAWITEMSTRUCT) -> bool {
+        if draw.CtlType != ODT_MENU || !self.item_ptrs.contains(&draw.itemData) {
+            return false;
+        }
+        // SAFETY: the pointer came from a live boxed NativeItem in `self.items`.
+        let item = unsafe { &*(draw.itemData as *const NativeItem) };
+        let hdc = draw.hDC;
+        let selected =
+            draw.itemState.0 & (ODS_SELECTED.0 | ODS_HOTLIGHT.0) != 0;
+        let disabled = !item.enabled || draw.itemState.0 & ODS_DISABLED.0 != 0;
+        // SAFETY: hdc is the item's live DC and our brushes live for the whole display.
+        let background = if selected && !disabled {
+            self.highlight
+        } else {
+            self.background
+        };
+        // SAFETY: hdc, rect and brush are live.
+        unsafe { FillRect(hdc, &raw const draw.rcItem, background) };
+        // SAFETY: plain setters on the live DC.
+        unsafe { SetBkMode(hdc, TRANSPARENT) };
+        let color = if disabled {
+            // SAFETY: system text color.
+            unsafe { GetSysColor(COLOR_GRAYTEXT) }
+        } else {
+            // SAFETY: system text color; the selected row keeps the normal label color.
+            unsafe { GetSysColor(COLOR_MENUTEXT) }
+        };
+        // SAFETY: plain setter on the live DC.
+        unsafe { SetTextColor(hdc, COLORREF(color)) };
+        // SAFETY: font handles live for the whole display.
+        let old_font = unsafe {
+            SelectObject(
+                hdc,
+                HGDIOBJ(if item.default {
+                    self.bold.0
+                } else {
+                    self.font.0
+                }),
+            )
+        };
+
+        let icon_x = draw.rcItem.left + self.left_pad;
+        let icon_y = draw.rcItem.top + (draw.rcItem.bottom - draw.rcItem.top - self.icon_px) / 2;
+        if item.checked && item.icon.is_none() {
+            let mut mark: Vec<u16> = "✓".encode_utf16().collect();
+            let mut rect = RECT {
+                left: icon_x,
+                top: draw.rcItem.top,
+                right: icon_x + self.icon_px,
+                bottom: draw.rcItem.bottom,
+            };
+            // SAFETY: mark and rect outlive the call.
+            unsafe {
+                DrawTextW(
+                    hdc,
+                    &mut mark,
+                    &raw mut rect,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                )
+            };
+        } else if let Some(icon) = &item.icon {
+            self.draw_icon(hdc, icon, icon_x, icon_y);
+        }
+
+        let text_x = icon_x + self.icon_px + self.gap;
+        let right = if item.submenu {
+            draw.rcItem.right - self.right_pad - self.chevron_w - self.gap
+        } else {
+            draw.rcItem.right - self.right_pad
+        };
+        let mut text = item.label.clone();
+        let mut text_rect = RECT {
+            left: text_x,
+            top: draw.rcItem.top,
+            right: right.max(text_x + 1),
+            bottom: draw.rcItem.bottom,
+        };
+        // SAFETY: text and text_rect outlive the call; the font is selected above.
+        unsafe {
+            DrawTextW(
+                hdc,
+                &mut text,
+                &raw mut text_rect,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+            )
+        };
+        // SAFETY: restores the DC's previous font.
+        let _ = unsafe { SelectObject(hdc, old_font) };
+        true
+    }
+
+    fn draw_icon(&self, hdc: HDC, icon: &NativeIcon, x: i32, y: i32) {
+        // SAFETY: creates a memory DC for the duration of the call.
+        let memory = unsafe { CreateCompatibleDC(Some(hdc)) };
+        if memory.is_invalid() {
+            return;
+        }
+        // SAFETY: bitmap lives in `item.icon` for the whole display.
+        let old = unsafe { SelectObject(memory, HGDIOBJ(icon.bitmap.0)) };
+        // Draw at the bitmap's own size when it fits (1:1 pixels, no upscaling blur); only shrink
+        // a bitmap larger than the icon column, preserving its aspect ratio.
+        let largest = icon.width.max(icon.height).max(1);
+        let scale = if largest > self.icon_px {
+            f64::from(self.icon_px) / f64::from(largest)
+        } else {
+            1.0
+        };
+        let draw_w = ((f64::from(icon.width) * scale).round() as i32).max(1);
+        let draw_h = ((f64::from(icon.height) * scale).round() as i32).max(1);
+        let draw_x = x + (self.icon_px - draw_w) / 2;
+        let draw_y = y + (self.icon_px - draw_h) / 2;
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: both DCs and the selected bitmap are live; the bitmap has premultiplied BGRA.
+        let _ = unsafe {
+            AlphaBlend(
+                hdc,
+                draw_x,
+                draw_y,
+                draw_w,
+                draw_h,
+                memory,
+                0,
+                0,
+                icon.width,
+                icon.height,
+                blend,
+            )
+        };
+        // SAFETY: puts the memory DC's bitmap back before deleting it.
+        let _ = unsafe { SelectObject(memory, old) };
+        // SAFETY: memory DC is ours.
+        let _ = unsafe { DeleteDC(memory) };
+    }
+}
+
+fn native_icon(thumb: &arke_core::thumbs::Thumbnail) -> Option<NativeIcon> {
+    let width = i32::try_from(thumb.width).ok()?;
+    let height = i32::try_from(thumb.height).ok()?;
+    if width <= 0 || height <= 0 || thumb.rgba.len() != (width * height * 4) as usize {
+        return None;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: info and bits outlive the call; bits receives the DIB's width*height*4 bytes.
+    let bitmap = unsafe {
+        CreateDIBSection(
+            None,
+            &raw const info,
+            DIB_RGB_COLORS,
+            &raw mut bits,
+            None,
+            0,
+        )
+    }
+    .ok()?;
+    if bits.is_null() {
+        // SAFETY: bitmap was created above and not handed anywhere; release it on failure.
+        let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+        return None;
+    }
+    // AlphaBlend expects premultiplied BGRA; the shell's thumbnail is straight RGBA.
+    // SAFETY: bits points to width*height*4 bytes for the newly created DIB.
+    let dst =
+        unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), (width * height * 4) as usize) };
+    for (src, out) in thumb.rgba.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        let a = u32::from(src[3]);
+        out[0] = ((u32::from(src[2]) * a + 127) / 255) as u8;
+        out[1] = ((u32::from(src[1]) * a + 127) / 255) as u8;
+        out[2] = ((u32::from(src[0]) * a + 127) / 255) as u8;
+        out[3] = src[3];
+    }
+    Some(NativeIcon {
+        bitmap,
+        width,
+        height,
+    })
+}
+
+/// Fills a display submenu that was empty when read, through the current session's lazy list.
+fn fill_display_menu(hmenu_key: usize) {
+    enum Ask {
+        Nothing,
+        Fill(u64, u32),
+    }
+    let ask = DISPLAY.with(|display| {
+        let mut display = display.borrow_mut();
+        let Some(display) = display.as_mut() else {
+            return Ask::Nothing;
+        };
+        let Some(state) = display.submenus.get_mut(&hmenu_key) else {
+            return Ask::Nothing;
+        };
+        if state.filled {
+            return Ask::Nothing;
+        }
+        state.filled = true;
+        match state.lazy {
+            Some(index) => Ask::Fill(display.session, index),
+            None => Ask::Nothing,
+        }
+    });
+    let Ask::Fill(session, index) = ask else {
+        return;
+    };
+    let Ok(entries) = fill_lazy(session, index) else {
+        return;
+    };
+    let hmenu = HMENU(hmenu_key as *mut std::ffi::c_void);
+    DISPLAY.with(|display| {
+        if let Some(display) = display.borrow_mut().as_mut() {
+            // A failed append leaves the submenu empty; the same as an extension adding nothing.
+            let _ = display.append_entries(hmenu, entries);
+        }
+    });
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_INITMENUPOPUP {
+        let hmenu_key: usize = wparam.0;
+        let ours = DISPLAY.with(|display| {
+            display
+                .borrow()
+                .as_ref()
+                .is_some_and(|display| display.all_menus.contains(&hmenu_key))
+        });
+        if ours {
+            fill_display_menu(hmenu_key);
+            return LRESULT(0);
+        }
+    }
+    if msg == WM_MEASUREITEM {
+        // SAFETY: for WM_MEASUREITEM lparam is the address of a MEASUREITEMSTRUCT.
+        let measure = unsafe { &*(lparam.0 as *const MEASUREITEMSTRUCT) };
+        if measure.CtlType == ODT_MENU {
+            let sized = DISPLAY.with(|display| {
+                display
+                    .borrow()
+                    .as_ref()
+                    .and_then(|display| display.measure(measure.itemData))
+            });
+            if let Some((width, height)) = sized {
+                let measure = unsafe { &mut *(lparam.0 as *mut MEASUREITEMSTRUCT) };
+                measure.itemWidth = width;
+                measure.itemHeight = height;
+                return LRESULT(1);
+            }
+        }
+    }
+    if msg == WM_DRAWITEM {
+        // SAFETY: for WM_DRAWITEM lparam is the address of a DRAWITEMSTRUCT.
+        let draw = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+        if draw.CtlType == ODT_MENU {
+            let drawn = DISPLAY.with(|display| {
+                display
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|display| display.draw(draw))
+            });
+            if drawn {
+                return LRESULT(1);
+            }
+        }
+    }
+    if msg == WM_MENUCHAR {
+        let display_active = DISPLAY.with(|display| display.borrow().is_some());
+        if display_active {
+            // SAFETY: default handling lets Windows pick mnemonics from the ownerdraw items'
+            // stored text; the original hidden menu is not the one being shown.
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
+    }
     if matches!(
         msg,
         WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR
@@ -1030,7 +1819,7 @@ fn build(
         owner,
         pidls,
         menu_directory(paths, background),
-        query_flags(extended),
+        query_flags(extended, !background),
         defer,
     )?;
     timing.read_ms = millis(started.elapsed());
@@ -1084,6 +1873,98 @@ fn menu_directory(paths: &[PathBuf], background: bool) -> Vec<u16> {
     wide(folder.as_os_str())
 }
 
+/// Builds the shell menu for `paths` and shows it with Windows' own `TrackPopupMenu`, forwarding
+/// menu messages to the shell extensions through [`wndproc`]. Runs the chosen item's command in
+/// place. Returns whether a command ran.
+fn show_native_in(
+    paths: &[PathBuf],
+    background: bool,
+    extended: bool,
+    client_point: (i32, i32),
+    owner: Option<WindowRef>,
+    style: &NativeStyle,
+    window: HWND,
+) -> Result<NativeOutcome, PlatformError> {
+    if paths.is_empty() {
+        return Ok(NativeOutcome::Dismissed);
+    }
+    let pidls = parse_pidls(paths)?;
+    let menu: IContextMenu = if background {
+        // SAFETY: plain COM calls on this STA thread; pidls.0[0] is a valid absolute PIDL.
+        let desktop: IShellFolder = unsafe { SHGetDesktopFolder() }?;
+        let folder: IShellFolder = unsafe { desktop.BindToObject(pidls.0[0], None) }?;
+        // SAFETY: owner is this thread's window; the menu keeps it as its site.
+        let menu: IContextMenu = unsafe { folder.CreateViewObject(window) }?;
+        set_background_site(&menu, &paths[0]);
+        menu
+    } else {
+        items_object(paths, &pidls.0, window)?
+    };
+    let directory = menu_directory(paths, background);
+    // Read the menu the same way Arke's own menu does: labels, icons and submenus come from the
+    // shell extensions, and stay in the session for lazy submenu filling and invocation.
+    let (shell_menu, _timing) =
+        fill_timed(menu, window, pidls, directory, query_flags(extended, !background), &[])?;
+    let session_id = shell_menu.session;
+    let display = NativeDisplay::build(session_id, shell_menu.entries, window, style)?;
+    let owner_hwnd = owner.map(|h| HWND(h.raw() as *mut _));
+    let mut pt = POINT {
+        x: client_point.0,
+        y: client_point.1,
+    };
+    // SAFETY: the point is valid; ClientToScreen only needs a window belonging to this desktop.
+    let _ = unsafe { ClientToScreen(owner_hwnd.unwrap_or(window), &raw mut pt) };
+    // Let the hidden owner window take the foreground so clicks outside close the menu, as when
+    // Explorer opens its own. Arke's process allowed it before asking (`allow_foreground`).
+    // SAFETY: `window` is this thread's hidden window.
+    let _ = unsafe { SetForegroundWindow(window) };
+    let top = display.top;
+    DISPLAY.with(|current| *current.borrow_mut() = Some(display));
+    // SAFETY: top is the display's live popup menu; TrackPopupMenu runs its message loop and
+    // returns once it closes, with TPM_RETURNCMD returning the chosen item id (0: none).
+    let chosen = unsafe {
+        TrackPopupMenu(
+            top,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            None,
+            window,
+            None,
+        )
+    };
+    let chosen = chosen.0 as usize;
+    // Destroy the display menu before invoking: a command may open dialogs or start programs.
+    DISPLAY.with(|current| current.borrow_mut().take());
+    let current = CURRENT.with(|c| c.borrow_mut().take());
+    let Some(session) = current else {
+        return Ok(NativeOutcome::Dismissed);
+    };
+    let result = if chosen == 0 {
+        Ok(NativeOutcome::Dismissed)
+    } else if let Some(index) = native_extra::chosen_extra(chosen) {
+        Ok(NativeOutcome::Extra(index))
+    } else {
+        // The host is in front now; let the dialog or program the command opens come to the front
+        // too, as after a command picked from Arke's own menu.
+        crate::windows::process::allow_foreground();
+        invoke_in(&session, chosen as u32, client_point, owner).map(|()| NativeOutcome::Ran)
+    };
+    // When the menu closed without a visible window taking over (Cancel, Copy, ...), hand the
+    // foreground back to Arke so its window keeps focus; a dialog, app or other window the user
+    // switched to keeps the foreground it has.
+    if let Some(owner_hwnd) = owner_hwnd {
+        // SAFETY: plain query; both windows are top-level windows of this desktop session.
+        let front = unsafe { GetForegroundWindow() };
+        if front == window {
+            // SAFETY: `owner_hwnd` is Arke's window handle passed by the caller.
+            let _ = unsafe { SetForegroundWindow(owner_hwnd) };
+        }
+    }
+    drop(session);
+    result
+}
+
 /// A menu whose entries are already known (one command read on its own, `one.rs`) as this
 /// thread's current session: `menu` runs its item like any other menu's.
 fn fill_single(
@@ -1117,8 +1998,14 @@ fn fill_single(
 /// The `uFlags` of `QueryContextMenu`: what File Explorer passes always includes `CMF_EXPLORE`.
 /// A bare `CMF_NORMAL` (0) is what shell code passes for a double-click or a probe, and some
 /// extensions return at once on it, adding nothing (#439). `extended`: Shift was held.
-const fn query_flags(extended: bool) -> u32 {
+/// `can_rename`: items are selected, so the shell adds the Rename verb as File Explorer's menu does.
+const fn query_flags(extended: bool, can_rename: bool) -> u32 {
     let flags = CMF_NORMAL | CMF_EXPLORE;
+    let flags = if can_rename {
+        flags | CMF_CANRENAME
+    } else {
+        flags
+    };
     if extended {
         flags | CMF_EXTENDEDVERBS
     } else {
@@ -1230,7 +2117,7 @@ fn build_handler(
         owner,
         pidls,
         menu_directory(paths, background),
-        query_flags(extended),
+        query_flags(extended, !background),
         &[],
     );
     if let Ok((_, read)) = &filled {
@@ -1848,11 +2735,13 @@ mod tests {
     /// their items: the flags always carry what File Explorer's do (#439).
     #[test]
     fn query_flags_are_never_bare_normal() {
-        assert_ne!(query_flags(false), CMF_NORMAL);
-        assert_ne!(query_flags(true), CMF_NORMAL);
-        assert_ne!(query_flags(false) & CMF_EXPLORE, 0);
-        assert_eq!(query_flags(false) & CMF_EXTENDEDVERBS, 0);
-        assert_ne!(query_flags(true) & CMF_EXTENDEDVERBS, 0);
+        assert_ne!(query_flags(false, true), CMF_NORMAL);
+        assert_ne!(query_flags(true, true), CMF_NORMAL);
+        assert_ne!(query_flags(false, true) & CMF_EXPLORE, 0);
+        assert_eq!(query_flags(false, true) & CMF_EXTENDEDVERBS, 0);
+        assert_ne!(query_flags(true, true) & CMF_EXTENDEDVERBS, 0);
+        assert_eq!(query_flags(false, false) & CMF_CANRENAME, 0);
+        assert_ne!(query_flags(false, true) & CMF_CANRENAME, 0);
     }
 
     /// #278: once the menu host knows "Send to" (it lists it itself), reading the whole Windows

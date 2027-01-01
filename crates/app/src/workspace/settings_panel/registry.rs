@@ -1453,7 +1453,84 @@ pub(super) static ROWS: &[Row] = &[
     .when(|p| !p.s.menu_hidden.iter().any(|k| k == "more_options"))
     .holds(on_off!(expand_more_options)),
     Row::new(
+        (P::ContextMenu, G::Menu, 6),
+        "native-context-menu",
+        "settings.native_context_menu",
+        context_menu::native_windows,
+    )
+    .words(&[
+        "windows 10",
+        "native",
+        "classic",
+        "system menu",
+        "shell",
+        "winrar",
+        "7-zip",
+    ])
+    .when(|_| cfg!(windows))
+    .holds(on_off!(native_context_menu)),
+    Row::new(
         (P::ContextMenu, G::Menu, 7),
+        "native-menu-font",
+        "settings.native_menu_font",
+        context_menu::native_menu_font,
+    )
+    .sub()
+    .when(|p| cfg!(windows) && p.s.native_context_menu)
+    .words(&["font", "family", "typeface", "native menu"])
+    .holds(private!(native_menu_font, |s| if s.native_menu_font.is_empty() {
+        t!("settings.native_menu_font_default")
+    } else {
+        Cow::Owned(s.native_menu_font.clone())
+    })),
+    Row::new(
+        (P::ContextMenu, G::Menu, 8),
+        "native-menu-font-size",
+        "settings.native_menu_font_size",
+        context_menu::native_menu_font_size,
+    )
+    .sub()
+    .when(|p| cfg!(windows) && p.s.native_context_menu)
+    .words(&["font size", "text size", "native menu"])
+    .holds(plain!(native_menu_font_size, |s| Cow::Owned(format!(
+        "{} px",
+        s.native_menu_font_size
+    )))),
+    Row::new(
+        (P::ContextMenu, G::Menu, 9),
+        "native-menu-size",
+        "settings.native_menu_size",
+        context_menu::native_menu_size,
+    )
+    .sub()
+    .when(|p| cfg!(windows) && p.s.native_context_menu)
+    .words(&["menu size", "row height", "spacing", "native menu"])
+    .holds(plain!(native_menu_row_height, |s| Cow::Owned(format!(
+        "{} px",
+        s.native_menu_row_height
+    )))),
+    Row::new(
+        (P::ContextMenu, G::Menu, 10),
+        "native-menu-order",
+        "settings.native_menu_order",
+        context_menu::native_customize,
+    )
+    .when(|p| cfg!(windows) && p.s.native_context_menu)
+    .words(&[
+        "native menu",
+        "windows menu",
+        "order",
+        "separator",
+        "hide",
+        "reorder",
+    ])
+    .holds(user_data!(
+        native_menu_layout,
+        native_menu_hidden,
+        native_menu_pinned
+    )),
+    Row::new(
+        (P::ContextMenu, G::Menu, 11),
         "copy-path-style",
         "settings.copy_path_style",
         context_menu::copy_path_style,
@@ -1466,7 +1543,7 @@ pub(super) static ROWS: &[Row] = &[
     // The order of the menus, their lines and what they leave out, arranged on a page of its own
     // (#1431, #823).
     Row::new(
-        (P::ContextMenu, G::Menu, 8),
+        (P::ContextMenu, G::Menu, 12),
         "menu-order",
         "menuorder.title",
         context_menu::customize,

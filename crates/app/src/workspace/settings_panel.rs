@@ -1021,7 +1021,12 @@ impl SettingsPanel {
     }
 
     /// Context menu › "Customize menu order": its page, from the top, the keyboard on it (#1431).
-    pub(super) fn open_menu_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_menu_editor(
+        &mut self,
+        scope: crate::settings::MenuScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // From the search's results too: the page is Context menu's.
         if let Some(ix) = PAGES
             .iter()
@@ -1029,7 +1034,7 @@ impl SettingsPanel {
         {
             self.show_category(ix, cx);
         }
-        let editor = super::menu_editor::Editor::new(cx);
+        let editor = super::menu_editor::Editor::new(cx, scope);
         window.focus(&editor.page, cx);
         self.menu_editor = Some(editor);
         self.dropdown = None;

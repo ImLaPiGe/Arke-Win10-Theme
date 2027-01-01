@@ -49,7 +49,7 @@ use parking_lot::Mutex;
 use crate::shell::WindowRef;
 use crate::shell::{
     ClipboardFiles, CloudPin, CloudScan, DragImage, DragImageRequest, DragOutEnd, FileOp, Found,
-    ItemFailure, Landing, NetConnect, OpOutcome, OpProgress, PdfRender, PickRequest, Place, Placed,
+    ItemFailure, Landing, NativeMenuOutcome, NativeMenuStyle, NetConnect, OpOutcome, OpProgress, PdfRender, PickRequest, Place, Placed,
     RecycledItem, Seen, SettledOp, Shell, ShellError, ShellMenu, Undo,
 };
 
@@ -2295,6 +2295,19 @@ impl Shell for RemoteShell {
     ) -> Result<(), ShellError> {
         self.inner
             .invoke_shell_menu(session, id, client_point, owner)
+    }
+    fn native_context_menu(
+        &self,
+        paths: &[PathBuf],
+        background: bool,
+        extended: bool,
+        client_point: (i32, i32),
+        owner: Option<WindowRef>,
+        style: NativeMenuStyle,
+    ) -> Result<NativeMenuOutcome, ShellError> {
+        all_on_disk(paths)?;
+        self.inner
+            .native_context_menu(paths, background, extended, client_point, owner, style)
     }
     fn share(
         &self,

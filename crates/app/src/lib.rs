@@ -136,6 +136,7 @@ mod menu_names;
 mod menu_order;
 mod menu_pin_looks;
 mod menu_rows;
+mod native_menu_ext;
 mod net_dialog;
 mod net_space;
 mod onboarding;

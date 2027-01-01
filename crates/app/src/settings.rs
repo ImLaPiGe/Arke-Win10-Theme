@@ -1036,6 +1036,15 @@ impl TableTime {
     }
 }
 
+/// Which menu configuration a menu reads, and which one the menu editor changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuScope {
+    /// Arke's own context menus.
+    Arke,
+    /// The native Windows 10 context menu, including its embedded `Arke` submenu.
+    Native,
+}
+
 /// Every setting. Written by serde, read by `settings/read.rs`, which names each one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[expect(
@@ -1429,6 +1438,30 @@ pub(crate) struct Settings {
     /// The Windows and other programs' items of the context menu are shown in the main menu,
     /// under a line, instead of inside "More options".
     pub(crate) expand_more_options: bool,
+    /// On Windows, right-clicking files or the folder background shows Windows' own classic
+    /// context menu (all shell extensions included) instead of Arke's menu.
+    pub(crate) native_context_menu: bool,
+    /// Font family of the native Windows context menu; empty uses `Segoe UI`.
+    pub(crate) native_menu_font: String,
+    /// Font size of the native Windows context menu, in logical pixels.
+    pub(crate) native_menu_font_size: u16,
+    /// Row height (item size) of the native Windows context menu, in logical pixels.
+    pub(crate) native_menu_row_height: u16,
+    /// Order of the rows in the native Windows context menu (`menu_layout.rs` tokens), kept apart
+    /// from [`Self::menu_layout`] so customizing one menu never changes the other.
+    pub(crate) native_menu_layout: Vec<String>,
+    /// Custom row order and separator lines of the Windows shell's own top-level rows in the
+    /// native context menu: `row:<order key>` and `-` tokens. Empty keeps Windows' own order.
+    pub(crate) native_main_layout: Vec<String>,
+    /// Put Arke's native menu rows directly into the Windows main menu instead of the `Arke`
+    /// submenu, so they sit, reorder and group beside the shell's own rows.
+    pub(crate) native_embed_arke: bool,
+    /// Arke entries turned off in the native Windows context menu, and other programs' items left
+    /// out of it: the native menu's own list, kept apart from [`Self::menu_hidden`].
+    pub(crate) native_menu_hidden: Vec<String>,
+    /// Windows commands pinned in the native Windows context menu's `Arke` submenu, kept apart
+    /// from [`Self::menu_pinned`].
+    pub(crate) native_menu_pinned: Vec<String>,
     /// How "Copy path" writes paths: in quotes, as they are, or with forward slashes (#408 #391).
     pub(crate) copy_path_style: CopyPathStyle,
     /// How many rows those items had when last read, by kind of target (`file`, `folder`,
@@ -1651,6 +1684,15 @@ impl Default for Settings {
             menu_pin_seen: std::collections::BTreeMap::new(),
             pin_hint_seen: false,
             expand_more_options: false,
+            native_context_menu: false,
+            native_menu_font: String::new(),
+            native_menu_font_size: 14,
+            native_menu_row_height: 21,
+            native_menu_layout: Vec::new(),
+            native_main_layout: Vec::new(),
+            native_embed_arke: true,
+            native_menu_hidden: Vec::new(),
+            native_menu_pinned: Vec::new(),
             copy_path_style: CopyPathStyle::default(),
             more_options_rows: std::collections::BTreeMap::new(),
             mft_list: std::collections::BTreeMap::new(),
@@ -1690,6 +1732,54 @@ pub(crate) const NET_PLACES_MAX: usize = 6;
 const NET_PLACES_REMOVED_MAX: usize = 100;
 
 impl Settings {
+    /// The menu layout configured for `scope`.
+    pub(crate) fn menu_layout_in(&self, scope: MenuScope) -> &[String] {
+        match scope {
+            MenuScope::Arke => &self.menu_layout,
+            MenuScope::Native => &self.native_menu_layout,
+        }
+    }
+
+    /// The hidden entries configured for `scope`.
+    pub(crate) fn menu_hidden_in(&self, scope: MenuScope) -> &[String] {
+        match scope {
+            MenuScope::Arke => &self.menu_hidden,
+            MenuScope::Native => &self.native_menu_hidden,
+        }
+    }
+
+    /// The pinned commands configured for `scope`.
+    pub(crate) fn menu_pinned_in(&self, scope: MenuScope) -> &[String] {
+        match scope {
+            MenuScope::Arke => &self.menu_pinned,
+            MenuScope::Native => &self.native_menu_pinned,
+        }
+    }
+
+    /// The mutable menu layout of `scope`.
+    pub(crate) fn menu_layout_in_mut(&mut self, scope: MenuScope) -> &mut Vec<String> {
+        match scope {
+            MenuScope::Arke => &mut self.menu_layout,
+            MenuScope::Native => &mut self.native_menu_layout,
+        }
+    }
+
+    /// The mutable hidden entries of `scope`.
+    pub(crate) fn menu_hidden_in_mut(&mut self, scope: MenuScope) -> &mut Vec<String> {
+        match scope {
+            MenuScope::Arke => &mut self.menu_hidden,
+            MenuScope::Native => &mut self.native_menu_hidden,
+        }
+    }
+
+    /// The mutable pinned commands of `scope`.
+    pub(crate) fn menu_pinned_in_mut(&mut self, scope: MenuScope) -> &mut Vec<String> {
+        match scope {
+            MenuScope::Arke => &mut self.menu_pinned,
+            MenuScope::Native => &mut self.native_menu_pinned,
+        }
+    }
+
     /// Default sort from settings.
     pub(crate) fn default_sort(&self) -> SortSpec {
         SortSpec::by(

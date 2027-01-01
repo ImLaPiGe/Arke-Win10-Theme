@@ -760,6 +760,7 @@ impl Explorer {
                         .min_w(theme::filter_menu_w())
                         .children(rows)
                         .into_div()
+                        .rounded(gpui::px(0.))
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                         })

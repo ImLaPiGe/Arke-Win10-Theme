@@ -33,7 +33,7 @@ use arke_core::{Entry, EntryKind, SearchHit, SearchResults};
 use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent,
     MouseButton, MouseDownEvent, Pixels, SharedString, Window, actions, anchored, deferred, div,
-    prelude::*, svg,
+    prelude::*, px, svg,
 };
 
 use super::filters::PanelGeometry;
@@ -1285,7 +1285,7 @@ impl Explorer {
                 .flex_none()
                 .items_center()
                 .gap(theme::s_4())
-                .rounded(theme::r_4())
+                .rounded(px(0.))
                 .cursor_pointer()
                 .when(here, |d| {
                     d.text_color(theme::text_muted())
@@ -1374,9 +1374,9 @@ impl Explorer {
             .cursor_pointer()
             .text_size(theme::fs_12())
             .whitespace_nowrap()
-            // The shared segmented control: a rounded raised segment inset in the track, in the
-            // regular weight as every segmented control's chosen segment.
+            // The shared segmented control, drawn square for the Win10 fork.
             .map(|d| crate::components::segment(d, on, theme::text_muted()))
+            .rounded(px(0.))
             // The panel's keyboard cursor: the ring of a focused control, over the lift of the
             // chosen segment.
             .when(at, |d| {
@@ -1425,7 +1425,11 @@ impl Explorer {
     fn scope_keys_row(keys: [Option<String>; 3]) -> AnyElement {
         let cells = keys.into_iter().enumerate().map(|(ix, key)| {
             div().flex_1().min_w_0().flex().justify_center().children(
-                key.map(|key| crate::components::Keycap::new(key).readable(("scope-key", ix))),
+                key.map(|key| {
+                    crate::components::Keycap::new(key)
+                        .readable(("scope-key", ix))
+                        .rounded(px(0.))
+                }),
             )
         });
         // The track's padding and gap, so each key is centered under its segment.
@@ -1515,7 +1519,8 @@ impl Explorer {
             // Sections apart, their parts close: everything on one left edge.
             .gap(theme::s_16())
             // No border: GPUI draws it over the children, through an open filter menu.
-            .rounded(theme::r_12())
+            // Win10 fork: square corners, as Windows 10 draws its flyouts.
+            .rounded(px(0.))
             .bg(theme::overlay())
             .shadow(theme::elev_3())
             .ui_font()
@@ -1534,6 +1539,7 @@ impl Explorer {
                     .child(
                         crate::components::Segmented::new()
                             .into_div()
+                            .rounded(px(0.))
                             .id("scope-group")
                             .debug_selector(|| "scope-group".to_owned())
                             .a11y(gpui::Role::RadioGroup, t!("scope.section"))

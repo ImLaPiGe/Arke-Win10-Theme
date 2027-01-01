@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::external::{Command, TemplateError, Use};
-use crate::settings::Settings;
+use crate::settings::{MenuScope, Settings};
 use crate::shell::{Shell, ShellError};
 
 /// Before a command's id, in the menus' layout, the hidden entries and the shortcuts.
@@ -215,9 +215,9 @@ pub(crate) struct Removed {
     pub(crate) command: CustomCommand,
     /// Where it was among the commands.
     at: usize,
-    /// Where it was in the menus' layout, when that places it.
-    placed: Option<usize>,
-    hidden: bool,
+    /// Where it was in the menus' layout, when that places it (Arke menu, native menu).
+    placed: [Option<usize>; 2],
+    hidden: [bool; 2],
     shortcut: Option<Vec<String>>,
 }
 
@@ -227,10 +227,16 @@ pub(crate) fn remove(s: &mut Settings, id: &str) -> Option<Removed> {
     let at = s.commands.iter().position(|c| c.id == id)?;
     let command = s.commands.remove(at);
     let key = command.key();
-    let placed = s.menu_layout.iter().position(|k| k == key);
-    s.menu_layout.retain(|k| k != key);
-    let hidden = s.menu_hidden.iter().any(|k| k == key);
-    s.menu_hidden.retain(|k| k != key);
+    let mut placed = [None; 2];
+    let mut hidden = [false; 2];
+    for (ix, scope) in [MenuScope::Arke, MenuScope::Native].into_iter().enumerate() {
+        let layout = s.menu_layout_in_mut(scope);
+        placed[ix] = layout.iter().position(|k| k == key);
+        layout.retain(|k| k != key);
+        let hides = s.menu_hidden_in_mut(scope);
+        hidden[ix] = hides.iter().any(|k| k == key);
+        hides.retain(|k| k != key);
+    }
     Some(Removed {
         command,
         at,
@@ -247,12 +253,15 @@ impl Removed {
         if s.commands.iter().any(|c| c.id == self.command.id) {
             return;
         }
-        if let Some(at) = self.placed {
-            let at = at.min(s.menu_layout.len());
-            s.menu_layout.insert(at, key.to_owned());
-        }
-        if self.hidden {
-            s.menu_hidden.push(key.to_owned());
+        for (ix, scope) in [MenuScope::Arke, MenuScope::Native].into_iter().enumerate() {
+            if let Some(at) = self.placed[ix] {
+                let layout = s.menu_layout_in_mut(scope);
+                let at = at.min(layout.len());
+                layout.insert(at, key.to_owned());
+            }
+            if self.hidden[ix] {
+                s.menu_hidden_in_mut(scope).push(key.to_owned());
+            }
         }
         if let Some(shortcut) = self.shortcut {
             s.shortcuts.insert(key.to_owned(), shortcut);

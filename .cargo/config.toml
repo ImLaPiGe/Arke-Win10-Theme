@@ -3,6 +3,11 @@
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
 
+# Local Windows (GNU) builds: use the rust-lld bundled with the toolchain instead of MinGW ld.
+# lld is the fast PE/COFF linker here; mold does not link Windows binaries.
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+
 [alias]
 # The workspace has two binaries (arke, arke-indexd)
 arke = "run --bin arke"

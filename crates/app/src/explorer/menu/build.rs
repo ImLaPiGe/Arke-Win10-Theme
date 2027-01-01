@@ -189,6 +189,30 @@ impl Explorer {
         if targets.is_empty() && self.shows_shelf() {
             return;
         }
+        // Windows' own classic menu: shown instead of Arke's own menu, with every shell extension
+        // (WinRAR, 7-Zip, cloud drives, ...). The switch is in Settings › Context menu.
+        if cfg!(windows)
+            && SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .native_context_menu
+        {
+            self.open_native_context_menu(position, &targets, extended, window, cx);
+            return;
+        }
+        self.show_arke_context_menu(position, extended, targets, window, cx);
+    }
+
+    /// Shows Arke's own menu for `targets` at `position` (the classic Arke menu, with the Windows
+    /// commands under "More options").
+    pub(super) fn show_arke_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        extended: bool,
+        targets: Vec<(PathBuf, bool)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (mut menu, early_events) = match self.context_menu.early.take() {
             Some(early)
                 if early.menu.targets == targets
@@ -219,6 +243,16 @@ impl Explorer {
     pub(in crate::explorer) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
         if let Some(early) = self.context_menu.early.take() {
             self.drop_early_menu(early);
+        }
+        // Nothing of Arke's own menu is read for a press when the native Windows menu will be
+        // shown on release; the shell host builds that menu when asked.
+        if cfg!(windows)
+            && SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .native_context_menu
+        {
+            return;
         }
         if !self.services.shell.shell_menu_prefetch() {
             return;
@@ -283,6 +317,32 @@ impl Explorer {
         // The menu's timeline starts here: what it takes to make it counts too (#1945).
         let asked = std::time::Instant::now();
         let targets = self.menu_targets();
+        let (entries, new_list, tags) =
+            self.build_arke_entries(&targets, extended, crate::settings::MenuScope::Arke, cx);
+        let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
+        menu.timeline.made = asked;
+        menu.mark("Arke's rows built");
+        // Shift held, as File Explorer: the Windows menu includes commands registered to show
+        // only then (#272).
+        menu.extended = extended;
+        // A server's "New" and a zip's have Arke's own rows only, and keep them.
+        menu.new_list = new_list;
+        menu.tags = tags;
+        self.add_windows_menu(&mut menu, cx);
+        menu.mark("made");
+        menu
+    }
+
+    /// Arke's own rows for `targets`, as set in Settings › Context menu, without asking Windows for
+    /// its shell menu. Shared by Arke's own menu and the embedded `Arke` submenu of the
+    /// experimental native Windows 10 menu.
+    pub(super) fn build_arke_entries(
+        &mut self,
+        targets: &[(PathBuf, bool)],
+        extended: bool,
+        scope: crate::settings::MenuScope,
+        cx: &mut Context<Self>,
+    ) -> (Vec<MenuEntry>, Option<NewList>, super::tags::TagMenu) {
         let pinned = {
             let store = SettingsStore::global(cx);
             let settings = &store.read(cx).settings;
@@ -299,10 +359,10 @@ impl Explorer {
         let redo = crate::explorer::RedoStack::last(cx)
             .map(|e| t!("menu.redo_op", op = t!(e.verb)).into_owned());
         let apps = open_with_list(&SettingsStore::global(cx).read(cx).settings);
-        let cloud = self.cloud_state(&targets);
+        let cloud = self.cloud_state(targets);
         // A single folder can be added to or removed from whole-PC search (network: add, local:
         // exclude).
-        let net_search = match targets.as_slice() {
+        let net_search = match targets {
             [(path, true)] => {
                 let store = SettingsStore::global(cx).read(cx);
                 let st = &store.settings;
@@ -318,7 +378,7 @@ impl Explorer {
         // A folder's "New" lists the file types read last (#735), never waiting for a read.
         let new_list = targets.is_empty().then(|| self.new_list(cx));
         let mut entries = self.build_menu(
-            &targets,
+            targets,
             pinned,
             (undo, redo),
             &apps,
@@ -332,9 +392,9 @@ impl Explorer {
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
         }
-        let tags = add_tags_row(&mut entries, &targets, cx);
-        add_custom_rows(&mut entries, self.custom_rows(&targets, cx), KEYED);
-        let entries = as_set(entries, extended, None, cx);
+        let tags = add_tags_row(&mut entries, targets, cx);
+        add_custom_rows(&mut entries, self.custom_rows(targets, cx), KEYED);
+        let entries = as_set(entries, extended, None, scope, cx);
         let place = targets
             .first()
             .map_or_else(|| self.display_path(), |(p, _)| Some(p.as_path()));
@@ -347,7 +407,7 @@ impl Explorer {
             let allows = place.and_then(|place| crate::remote_shell::device_allows(remotes, place));
             phone_menu(remote_menu(entries), allows)
         } else {
-            self.without_empty_more_options(entries, &targets)
+            self.without_empty_more_options(entries, targets)
         };
         // Opened from the pane row's "⋯" with Sort folded into it (#474): its choices come along.
         // The background menu has them anyway.
@@ -374,18 +434,7 @@ impl Explorer {
         if row.is_some_and(|row| row.toggles_folded()) && self.pane.pair_toggles {
             add_rows(&mut entries, self.dual_toggle_items());
         }
-        let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
-        menu.timeline.made = asked;
-        menu.mark("Arke's rows built");
-        // Shift held, as File Explorer: the Windows menu includes commands registered to show
-        // only then (#272).
-        menu.extended = extended;
-        // A server's "New" and a zip's have Arke's own rows only, and keep them.
-        menu.new_list = new_list.filter(|_| !off_disk);
-        menu.tags = tags;
-        self.add_windows_menu(&mut menu, cx);
-        menu.mark("made");
-        menu
+        (entries, new_list.filter(|_| !off_disk), tags)
     }
 
     /// Asks for the Windows menu of `menu`'s items, where it has "More options", and for its
@@ -1562,14 +1611,15 @@ pub(super) fn as_set(
     entries: Vec<MenuEntry>,
     extended: bool,
     keeps: Option<&str>,
+    scope: crate::settings::MenuScope,
     cx: &mut App,
 ) -> Vec<MenuEntry> {
     let store = SettingsStore::global(cx);
     let settings = &store.read(cx).settings;
     let plan = crate::menu_layout::plan(
-        &settings.menu_layout,
+        settings.menu_layout_in(scope),
         &crate::custom_commands::keys(&settings.commands),
-        &settings.menu_pinned,
+        settings.menu_pinned_in(scope),
     );
     let entries = match plan {
         Some(plan) => {
@@ -1579,7 +1629,7 @@ pub(super) fn as_set(
         }
         None => entries,
     };
-    let hidden = settings.menu_hidden.iter();
+    let hidden = settings.menu_hidden_in(scope).iter();
     let hidden: Vec<String> = hidden
         .filter(|key| !extended && Some(key.as_str()) != keeps)
         .cloned()

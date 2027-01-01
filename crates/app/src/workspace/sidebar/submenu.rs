@@ -86,7 +86,7 @@ fn side_rows(
 }
 
 /// Whether the menu `rows` has "Remove from favorites", as a favorite's does.
-fn removes_favorite(rows: &[SidebarRow]) -> bool {
+pub(super) fn removes_favorite(rows: &[SidebarRow]) -> bool {
     rows.iter().any(|(label, action)| {
         matches!(
             action,
@@ -297,7 +297,22 @@ impl Workspace {
             }
             return;
         };
-        let keeps = removes_favorite(&items).then_some("pin");
+        if self.open_native_place_menu(position, path, folder, items.clone(), by_key, window, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let extended = !by_key && window.modifiers().shift;
+        self.open_arke_folder_menu(position, items, extended, by_key, window, cx);
+    }
+
+    /// The rows of a place menu and what each row's command runs: the window's rows for the
+    /// place, and the rows of their submenus (`open_arke_folder_menu`, native place menu).
+    pub(super) fn place_rows(
+        &self,
+        items: Vec<SidebarRow>,
+        cx: &gpui::App,
+    ) -> (Vec<SideRow>, Vec<(MenuCommand, SidebarAction)>) {
         let mut rows = side_rows(&items, row_command, |action| self.menu_shortcut(action, cx));
         let mut actions: Vec<(MenuCommand, SidebarAction)> = items
             .into_iter()
@@ -316,12 +331,35 @@ impl Workspace {
             let picked = listed.into_iter().enumerate();
             actions.extend(picked.map(|(ix, (_, action))| (command(ix), action)));
         }
+        (rows, actions)
+    }
+
+    /// Shows Arke's own menu for a place (`items`), after the native menu's Arke submenu was
+    /// picked or when Settings › Context menu didn't ask for the native menu.
+    pub(super) fn open_arke_folder_menu(
+        &mut self,
+        position: gpui::Point<Pixels>,
+        items: Vec<SidebarRow>,
+        extended: bool,
+        by_key: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((path, folder)) = menu_place(&items) else {
+            self.open_sidebar_menu(position, items, cx);
+            if by_key {
+                self.show_menu_cues();
+            }
+            return;
+        };
+        let keeps = removes_favorite(&items).then_some("pin");
+        let (rows, actions) = self.place_rows(items, cx);
         self.close_sub_menu(window, cx);
         let place = PlaceMenu {
             path,
             folder,
             rows,
-            extended: !by_key && window.modifiers().shift,
+            extended,
             keeps,
             by_key,
             position,

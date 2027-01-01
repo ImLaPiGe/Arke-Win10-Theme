@@ -52,6 +52,7 @@ use crate::shell::{Access, ShellMenuEntry};
 
 mod access;
 mod archive;
+mod arke_native;
 mod build;
 mod commands;
 mod drop_parts;
@@ -70,6 +71,7 @@ mod tags;
 mod warmed;
 mod windows_menu;
 use access::own_access;
+pub(crate) use arke_native::convert_entries;
 pub(crate) use access::{Cues, assign_access};
 #[cfg(test)]
 use access::{button_key, button_text_access, drawn_text};
@@ -87,9 +89,10 @@ pub(crate) use render::{
     submenu_chevron, widest,
 };
 pub(crate) use sample::sample as menu_sample;
+pub(crate) use sample::sample_in as menu_sample_in;
 pub(crate) use sample::{
     Inside, MenuKind, Owner as MenuOwner, Shown, ShownButton, ShownRow,
-    built_layout as menu_built_layout, most_buttons,
+    built_layout as menu_built_layout, most_buttons, most_buttons_in, shell_rows,
 };
 pub(crate) use side::{PageMenu, PlaceMenu, SideMenu, SideRow};
 #[cfg(test)]
