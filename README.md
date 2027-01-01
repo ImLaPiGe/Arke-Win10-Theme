@@ -17,9 +17,9 @@ Arke-Win10-Theme 是一个把 [Arke](https://github.com/Koimsurai/Arke) 改造�
 
 ## 界面预览
 
-![Win10 风格浏览页与侧边栏](docs/screenshot-main.png)
+![Win10 风格浏览页与侧边栏](docs/screenshot-main-win10.png)
 
-![下载文件夹按日期分组显示](docs/screenshot-downloads-grouped.png)
+![下载文件夹按日期分组显示](docs/screenshot-grouped-win10.png)
 
 ![Windows 原生菜单设置](docs/screenshot-native-menu-settings.png)
 
