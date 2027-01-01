@@ -19,25 +19,13 @@ Arke-Win10-Theme 是一个把 [Arke](https://github.com/Koimsurai/Arke) 改造�
 
 ![Win10 风格浏览页与侧边栏](docs/screenshot-main.png)
 
-*Win10 风格浏览页：平面纸面、浅灰列头、紧凑行高、整行蓝色选中*
-
 ![下载文件夹按日期分组显示](docs/screenshot-downloads-grouped.png)
-
-*下载文件夹按修改日期分组（按文件夹单独开启，默认不分组）*
-
-> 前两张为 0.13 时期界面；下面三张为当前正式版的 Windows 原生右键菜单与 Win10 直角搜索设置页。
 
 ![Windows 原生菜单设置](docs/screenshot-native-menu-settings.png)
 
-*设置 → 右键菜单：原生 Win10 右键菜单开关、字体、字号、行高与独立菜单编辑入口*
-
 ![自定义 Windows 菜单顺序](docs/screenshot-native-menu-editor.png)
 
-*自定义 Windows 菜单顺序：Win10 级联预览、Win原生 / Arke 来源标记、拖动排序、拖到下方隐藏区与拖回恢复*
-
 ![搜索设置](docs/screenshot-search-settings.png)
-
-*设置 → 搜索：搜索框默认范围与整台电脑索引开关*
 
 ## 下载
 
