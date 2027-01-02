@@ -24,7 +24,6 @@ use gpui::{Bounds, Context, Modifiers, Pixels, ScrollStrategy, point, px};
 
 use super::Explorer;
 use super::selection::{OnRelease, release_selection};
-use super::similar::{hit_at_row, row_of_hit};
 
 /// Most tabs one "Open file location in new tab" opens (#487, #695).
 pub(crate) const MAX_LOCATION_TABS: usize = 8;
@@ -55,8 +54,8 @@ pub(super) enum Fresh {
 struct SearchTop {
     /// The hit at the top.
     hit: usize,
-    /// Where "Similar results" was.
-    at: Option<usize>,
+    /// The list row at the top.
+    row: usize,
     top: Pixels,
     row_h: Pixels,
 }
@@ -442,14 +441,13 @@ impl Explorer {
         if row_h <= px(0.) || top <= px(0.) {
             return None;
         }
-        let at = self.similar_row().map(|(at, _)| at);
         // Not negative, and a row count.
         let row = (top / row_h).floor() as usize;
-        // "Similar results" is no hit: the one under it.
-        let hit = hit_at_row(row, at).unwrap_or(row);
+        // The gap and "Similar results" rows are no hits: the one after them.
+        let hit = self.search_hit_at_row(row).unwrap_or(row);
         Some(SearchTop {
             hit,
-            at,
+            row,
             top,
             row_h,
         })
@@ -457,10 +455,10 @@ impl Explorer {
 
     /// Scrolls so the hit that was at the top (or the next one still there) is where it was.
     fn keep_search_top(&self, was: &SearchTop, moves: &Moves) {
-        let Some((old, now)) = moves.next_there(was.hit) else {
+        let Some((_, now)) = moves.next_there(was.hit) else {
             return;
         };
-        let by = self.search_row_of(now) as f32 - row_of_hit(old, was.at) as f32;
+        let by = self.search_row_of(now) as f32 - was.row as f32;
         let top = (was.top + was.row_h * by).max(px(0.));
         let state = self.search.scroll.0.borrow();
         let x = state.base_handle.offset().x;
@@ -531,8 +529,7 @@ impl Explorer {
         let Some(keys) = self.search_keys() else {
             return;
         };
-        let at = self.similar_row().map(|(at, _)| at);
-        let hits = self.marquee_rows(area, keys.len(), |row| hit_at_row(row, at));
+        let hits = self.marquee_rows(area, keys.len(), |row| self.search_hit_at_row(row));
         if !hits.is_empty() {
             self.similar.unfocus();
         }

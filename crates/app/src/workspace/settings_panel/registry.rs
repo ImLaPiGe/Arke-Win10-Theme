@@ -1366,6 +1366,29 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["ctrl+f"])
     .holds(plain!(search_default, |s| s.search_default.label())),
     Row::new(
+        (P::Search, G::SearchTop, 25),
+        "search-folder-first",
+        "settings.search_folder_first",
+        search_page::folder_first,
+    )
+    .sub()
+    .when(|p| p.s.search_default == crate::explorer::scope::Scope::Computer)
+    .words(&["folder", "subfolders", "local", "this pc", "whole pc"])
+    .holds(on_off!(search_folder_first)),
+    Row::new(
+        (P::Search, G::SearchTop, 26),
+        "search-split-subfolders",
+        "settings.search_split_subfolders",
+        search_page::split_subfolders,
+    )
+    .sub()
+    .when(|p| {
+        p.s.search_default == crate::explorer::scope::Scope::Computer
+            && p.s.search_folder_first
+    })
+    .words(&["folder", "subfolders", "separate", "group", "local", "this pc", "whole pc"])
+    .holds(on_off!(search_split_subfolders)),
+    Row::new(
         (P::Search, G::Index, 5),
         "index-status",
         "settings.index_status",
@@ -1550,6 +1573,14 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["order", "separator", "hide", "reorder", "icons"])
     .holds(user_data!(menu_layout, menu_hidden, menu_pinned)),
+    Row::new(
+        (P::ContextMenu, G::Menu, 13),
+        "context-menu-guide",
+        "settings.context_menu_guide",
+        context_menu::context_menu_guide,
+    )
+    .words(&["tutorial", "how to", "guide", "change", "context menu"])
+    .when(|_| cfg!(windows)),
     Row::new(
         (P::ContextMenu, G::OwnCommands, 10),
         "own-commands",

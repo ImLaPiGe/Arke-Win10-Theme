@@ -12,11 +12,11 @@ use gpui::{
 
 use super::{
     DraggedRow, Editor, Lifted, MenuKind, MenuOwner, MenuScope, NativeDrop, Settings,
-    SettingsPanel, Shown, Ui, WeakEntity, add_line, choice_with, drop_line, edit, hide, hidden_row,
+    SettingsPanel, Shown, Ui, WeakEntity, add_line, choice_with, edit, hide, hidden_row,
     menu_sample_in, show_hidden, theme, title_row,
 };
 use crate::a11y::A11yExt as _;
-use crate::assets::Icon as ArkeIcon;
+use crate::assets::{Icon, Icon as ArkeIcon};
 use crate::explorer::{ShownRow as Row, shell_rows, submenu_chevron};
 use crate::menu_layout;
 use crate::shell::Access;
@@ -590,17 +590,21 @@ fn move_main_to(
     true
 }
 
-/// Applies a drag of `row` onto top-level row slot `at` (counted among rows only).
-fn drop_main_row(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) -> bool {
-    let key = order_key(&row.label);
-    let keys: Vec<String> = views(kind, s)
+fn main_row_keys(s: &Settings, kind: MenuKind) -> Vec<String> {
+    views(kind, s)
         .0
         .into_iter()
         .filter_map(|item| match item {
             Item::Row(row) => Some(order_key(&row.label)),
             Item::Line => None,
         })
-        .collect();
+        .collect()
+}
+
+/// Applies a drag of `row` onto top-level row slot `at` (counted among rows only).
+fn drop_main_row(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) -> bool {
+    let key = order_key(&row.label);
+    let keys = main_row_keys(s, kind);
     let Some(cur) = keys.iter().position(|k| k == &key) else {
         return false;
     };
@@ -609,6 +613,88 @@ fn drop_main_row(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) 
     }
     let before = keys.get(at).cloned();
     move_main_to(s, kind, &key, before.as_deref())
+}
+
+/// A hidden row of the main menu brought back at the drop line the user saw, rather than at the
+/// place it was hidden from. Windows' own shell rows keep going home (their order is Windows').
+fn show_main_row_at(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) {
+    let before = main_row_keys(s, kind).get(at).cloned();
+    show_hidden(s, kind, MenuScope::Native, &row.owner);
+    let key = order_key(&row.label);
+    let keys = main_row_keys(s, kind);
+    if !keys.iter().any(|k| k == &key) || before.as_deref() == Some(key.as_str()) {
+        return;
+    }
+    let before = before.filter(|key| keys.iter().any(|k| k == key));
+    move_main_to(s, kind, &key, before.as_deref());
+}
+
+/// Reorderable rows of the separate Arke submenu, each with its row slot in the preview.
+fn inner_reorder_rows(s: &Settings, kind: MenuKind) -> Vec<(usize, MenuOwner)> {
+    let (_, inner) = views(kind, s);
+    let mut rows = Vec::new();
+    let mut slot = 0usize;
+    for item in inner {
+        if let Item::Row(row) = item {
+            if let Some(owner) = row.owner.clone()
+                && !row.action
+                && matches!(&owner, MenuOwner::Entry(key) if *key != "more_options")
+            {
+                rows.push((slot, owner));
+            }
+            slot += 1;
+        }
+    }
+    rows
+}
+
+/// Applies a drag of `row` onto inner Arke submenu row slot `at` (counted among rows only).
+fn drop_inner_row(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) -> bool {
+    let rows = inner_reorder_rows(s, kind);
+    let Some(&(cur, _)) = rows.iter().find(|(_, owner)| *owner == row.owner) else {
+        return false;
+    };
+    if at == cur || at == cur + 1 {
+        return false;
+    }
+    let before = rows
+        .iter()
+        .find(|(slot, owner)| *slot >= at && *owner != row.owner)
+        .map(|(_, owner)| owner.clone());
+    let after = rows
+        .iter()
+        .rev()
+        .find(|(slot, owner)| *slot < at && *owner != row.owner)
+        .map(|(_, owner)| owner.clone());
+    if let Some(before) = before {
+        reorder_row(s, kind, MenuScope::Native, &row.owner, Some(&before), None);
+        true
+    } else if let Some(after) = after {
+        reorder_row(s, kind, MenuScope::Native, &row.owner, None, Some(&after));
+        true
+    } else {
+        false
+    }
+}
+
+/// A hidden Arke submenu row brought back at the drop line the user saw.
+fn show_inner_row_at(s: &mut Settings, kind: MenuKind, row: &DraggedRow, at: usize) {
+    let before = inner_reorder_rows(s, kind)
+        .into_iter()
+        .find(|(slot, _)| *slot >= at)
+        .map(|(_, owner)| owner);
+    show_hidden(s, kind, MenuScope::Native, &row.owner);
+    let rows = inner_reorder_rows(s, kind);
+    if !rows.iter().any(|(_, owner)| *owner == row.owner) || before.as_ref() == Some(&row.owner) {
+        return;
+    }
+    if let Some(before) = before.filter(|owner| rows.iter().any(|(_, row)| row == owner)) {
+        reorder_row(s, kind, MenuScope::Native, &row.owner, Some(&before), None);
+        return;
+    }
+    if let Some((_, after)) = rows.iter().rev().find(|(_, owner)| *owner != row.owner) {
+        reorder_row(s, kind, MenuScope::Native, &row.owner, None, Some(after));
+    }
 }
 
 fn set_native_target(weak: &WeakEntity<SettingsPanel>, target: Option<NativeDrop>, cx: &mut App) {
@@ -663,6 +749,23 @@ pub(super) fn draw(
     let weak = cx.entity().downgrade();
     let dragging = cx.has_active_drag();
     let native_drop = editor.native_target.filter(|_| dragging);
+    let drag_row = dragging.then_some(editor.dragging.as_ref()).flatten();
+    let top_drop_ok = match drag_row {
+        None => true,
+        Some(row) if row.hidden && row.goes_home() => false,
+        Some(row) if row.hidden => s.native_embed_arke,
+        Some(row) => {
+            s.native_embed_arke || matches!(row.owner, MenuOwner::Item(_) | MenuOwner::Line(_))
+        }
+    };
+    let inner_drop_ok = match drag_row {
+        None => true,
+        Some(row) => {
+            !s.native_embed_arke
+                && !row.goes_home()
+                && matches!(row.owner, MenuOwner::Entry(_) | MenuOwner::Pin(_))
+        }
+    };
     let title = title_row(s, MenuScope::Native, &weak, cx);
     let (top, inner) = views(editor.kind, s);
 
@@ -752,6 +855,11 @@ pub(super) fn draw(
             Item::Line => None,
         })
         .collect();
+    let top_rows_total = top_keys.len();
+    let top_target = match native_drop {
+        Some(NativeDrop::Row(at)) if top_drop_ok => Some(at),
+        _ => None,
+    };
     let top_reorder: Vec<MenuOwner> = top
         .iter()
         .filter_map(|item| match item {
@@ -768,9 +876,13 @@ pub(super) fn draw(
             Item::Row(row) => {
                 let at = top_row_cursor;
                 top_row_cursor += 1;
-                if native_drop == Some(NativeDrop::Row(at)) {
-                    top_items.push(drop_line());
-                }
+                let mark = if top_target == Some(at) {
+                    Some(false)
+                } else if at + 1 == top_rows_total && top_target == Some(top_rows_total) {
+                    Some(true)
+                } else {
+                    None
+                };
                 let prev = at.checked_sub(1).and_then(|ix| top_keys.get(ix).cloned());
                 let next = top_keys.get(at + 1).cloned();
                 let next_item = top.get(item_ix + 1);
@@ -787,12 +899,13 @@ pub(super) fn draw(
                 let (prev, next) = neighbours(&top_reorder, owner);
                 top_items.push(native_row(
                     row,
-                    1000 + item_ix,
+                    1000 + at,
                     prev,
                     next,
                     true,
                     main_nav,
                     Some(at),
+                    mark,
                     row_h,
                     font_size,
                     geometry,
@@ -801,9 +914,6 @@ pub(super) fn draw(
             }
             Item::Line => top_items.push(separator()),
         }
-    }
-    if native_drop == Some(NativeDrop::Row(top_row_cursor)) {
-        top_items.push(drop_line());
     }
     if !s.native_embed_arke {
         // The Arke submenu row at the bottom, after Windows' own rows.
@@ -821,31 +931,54 @@ pub(super) fn draw(
             _ => None,
         })
         .collect();
+    let inner_rows_total = inner.iter().filter(|item| matches!(item, Item::Row(_))).count();
+    let inner_target = match native_drop {
+        Some(NativeDrop::ArkeRow(at)) if inner_drop_ok => Some(at),
+        _ => None,
+    };
     let mut inner_items = Vec::new();
+    let mut inner_cursor = 0usize;
     for (ix, item) in inner.iter().enumerate() {
         match item {
             Item::Row(row) => {
+                let at = inner_cursor;
+                inner_cursor += 1;
+                let mark = if inner_target == Some(at) {
+                    Some(false)
+                } else if at + 1 == inner_rows_total
+                    && row.owner.is_some()
+                    && inner_target == Some(inner_rows_total)
+                {
+                    Some(true)
+                } else {
+                    None
+                };
                 let owner = row.owner.as_ref().filter(|o| matches!(o, MenuOwner::Entry(_)) && !row.action);
                 let (prev, next) = neighbours(&inner_reorder, owner);
                 inner_items.push(native_row(
-                    row, ix + 2, prev, next, false, None, None, row_h, font_size, geometry, &weak,
+                    row,
+                    ix + 2,
+                    prev,
+                    next,
+                    false,
+                    None,
+                    Some(at),
+                    mark,
+                    row_h,
+                    font_size,
+                    geometry,
+                    &weak,
                 ))
             }
             Item::Line => inner_items.push(separator()),
         }
     }
 
-    let panel_over = weak.clone();
     let panel_drop = weak.clone();
     let native_panel = menu_frame("native-windows-menu", top_items)
         .font_family(face.clone())
         .w(crate::theme::scaled_px(300.))
         .flex_none()
-        .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
-            if !e.bounds.contains(&e.event.position) {
-                set_native_target(&panel_over, None, cx);
-            }
-        })
         .on_drop(move |row: &DraggedRow, _window, cx| {
             let target = panel_drop
                 .upgrade()
@@ -856,26 +989,72 @@ pub(super) fn draw(
                     return None;
                 }
                 if row.hidden {
-                    show_hidden(s, kind, scope, &row.owner);
+                    let target = match target {
+                        Some(NativeDrop::Row(at)) => Some(at),
+                        _ => None,
+                    };
+                    if !row.goes_home()
+                        && s.native_embed_arke
+                        && let Some(at) = target
+                    {
+                        show_main_row_at(s, kind, &row, at);
+                    } else {
+                        show_hidden(s, kind, scope, &row.owner);
+                    }
                     return Some(t!("menuorder.shown").into_owned());
                 }
-                let NativeDrop::Row(at) = target? else {
+                let Some(NativeDrop::Row(at)) = target else {
                     return None;
                 };
                 drop_main_row(s, kind, &row, at).then(|| String::new())
             });
         })
         .into_any_element();
+    let arke_drop = weak.clone();
     let arke_panel = menu_frame("native-arke-submenu", inner_items)
         .font_family(face.clone())
         .w(crate::theme::scaled_px(360.))
         .flex_none()
+        .on_drop(move |row: &DraggedRow, _window, cx| {
+            let target = arke_drop
+                .upgrade()
+                .and_then(|p| p.read(cx).menu_editor.as_ref().and_then(|e| e.native_target));
+            let row = row.clone();
+            edit(&arke_drop, cx, |s, kind, scope| {
+                if scope != MenuScope::Native {
+                    return None;
+                }
+                let target = match target {
+                    Some(NativeDrop::ArkeRow(at)) => Some(at),
+                    _ => None,
+                };
+                if row.hidden {
+                    if s.native_embed_arke {
+                        return None;
+                    }
+                    if let Some(at) = target {
+                        show_inner_row_at(s, kind, &row, at);
+                    } else {
+                        show_hidden(s, kind, scope, &row.owner);
+                    }
+                    return Some(t!("menuorder.shown").into_owned());
+                }
+                let at = target?;
+                drop_inner_row(s, kind, &row, at).then(|| String::new())
+            });
+        })
         .into_any_element();
 
+    let menus_over = weak.clone();
     let menus = div()
         .flex()
         .items_start()
         .justify_center()
+        .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
+            if !e.bounds.contains(&e.event.position) {
+                set_native_target(&menus_over, None, cx);
+            }
+        })
         .child(native_panel)
         .when(!s.native_embed_arke, |d| {
             d.child(
@@ -1039,6 +1218,7 @@ fn native_row(
     top_level: bool,
     main_nav: Option<MainNav>,
     row_ix: Option<usize>,
+    mark: Option<bool>,
     row_h: gpui::Pixels,
     font_size: gpui::Pixels,
     geometry: f32,
@@ -1057,6 +1237,7 @@ fn native_row(
     let reorderable = row.owner.as_ref().is_some_and(|o| {
         matches!(o, MenuOwner::Entry(key) if !row.action && !matches!(*key, "more_options"))
     });
+    let can_drag = row.owner.is_some() && (top_level || reorderable);
     let owner = row.owner.clone();
     let label = row.label.clone();
     let main_key = main_nav.as_ref().map(|_| order_key(&row.label));
@@ -1070,6 +1251,7 @@ fn native_row(
     let action = row.action;
     let _ = action;
     let hover_group = SharedString::from(format!("native-row-hover-{ix}"));
+    let locked_slot = !top_level && row.owner.is_none();
 
     let mut controls = div().flex().items_center().gap(px(2.)).flex_none();
     if reorderable && main_nav.is_none() {
@@ -1220,21 +1402,40 @@ fn native_row(
         .invisible()
         .group_hover(hover_group.clone(), gpui::Styled::visible);
 
+    let grip = if can_drag {
+        div()
+            .flex_none()
+            .w(px(10.0 * geometry))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                gpui::svg()
+                    .path(Icon::Grip.path())
+                    .size(px(11.0 * geometry))
+                    .text_color(rgb(0x8A8A8A)),
+            )
+    } else {
+        div().flex_none().w(px(10.0 * geometry)).h_full()
+    };
+
     let mut el = div()
         .id(SharedString::from(format!("native-menu-row-{ix}")))
         .debug_selector(move || format!("native-menu-row-{ix}"))
         .group(hover_group)
         .relative()
         .h(row_h)
-        .pl(px(8.0 * geometry))
+        .pl(px(5.0 * geometry))
         .pr(px(12.0 * geometry))
         .flex()
         .items_center()
-        .gap(px(8.0 * geometry))
+        .gap(px(6.0 * geometry))
         .when(row.bold, |d| d.font_weight(theme::FW_STRONG))
         .text_size(font_size)
         .text_color(rgb(0x000000))
         .hover(|d| d.bg(rgb(0xFFFFFF)))
+        .child(grip)
         .child(native_mark(row.glyph, row.image.clone()))
         .child(
             div()
@@ -1245,8 +1446,9 @@ fn native_row(
         )
         .child(origin_badge(row.origin))
         .when(submenu, |d| d.child(submenu_chevron(false)))
-        .child(controls);
-    if row.owner.is_some() {
+        .child(controls)
+        .when_some(mark, |d, below| d.child(drop_bar(below)));
+    if can_drag {
         el = el.cursor_pointer();
         let start_weak = weak.clone();
         el = el.on_drag(row_for_hide.clone(), move |row, grabbed, _window, cx| {
@@ -1255,6 +1457,7 @@ fn native_row(
             let _ = weak.update(cx, |panel, cx| {
                 if let Some(editor) = panel.menu_editor.as_mut() {
                     editor.dragging = Some(dragged);
+                    editor.target = None;
                     editor.native_target = None;
                     editor.over = None;
                     cx.notify();
@@ -1269,12 +1472,38 @@ fn native_row(
     if let Some(row_ix) = row_ix {
         let over_weak = weak.clone();
         el = el.on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
+            if !e.bounds.contains(&e.event.position) {
+                return;
+            }
             let down = (e.event.position.y - e.bounds.top()) / e.bounds.size.height;
-            let at = if down > 0.5 { row_ix + 1 } else { row_ix };
-            set_native_target(&over_weak, Some(NativeDrop::Row(at)), cx);
+            let target = if top_level {
+                NativeDrop::Row(if down > 0.5 { row_ix + 1 } else { row_ix })
+            } else if locked_slot {
+                NativeDrop::ArkeRow(row_ix)
+            } else {
+                NativeDrop::ArkeRow(if down > 0.5 { row_ix + 1 } else { row_ix })
+            };
+            set_native_target(&over_weak, Some(target), cx);
         });
     }
     el.into_any_element()
+}
+
+/// The line that says where a dragged row would land, drawn over the row's edge so showing it
+/// never moves the rows under the pointer.
+fn drop_bar(below: bool) -> AnyElement {
+    let bar = div()
+        .absolute()
+        .left(px(4.))
+        .right(px(4.))
+        .h(px(2.))
+        .bg(rgb(0x0067C0));
+    if below {
+        bar.bottom(px(-1.))
+    } else {
+        bar.top(px(-1.))
+    }
+    .into_any_element()
 }
 
 fn tiny_button(id: String, label: &'static str) -> gpui::Stateful<gpui::Div> {
@@ -1350,6 +1579,12 @@ fn hidden_tray(
             .items_center()
             .gap(theme::s_8())
             .hover(|d| d.bg(rgb(0xFFFFFF)))
+            .child(
+                gpui::svg()
+                    .path(Icon::Grip.path())
+                    .size(px(11.))
+                    .text_color(rgb(0x8A8A8A)),
+            )
             .child(native_mark(row.glyph, row.image.clone()))
             .child(
                 div()
@@ -1417,12 +1652,12 @@ fn hidden_tray(
             }
         })
         .on_drop(move |row: &DraggedRow, _window, cx| {
-            if row.hidden {
+            if row.hidden || !row.hideable() {
                 return;
             }
             let row = row.clone();
             edit(&tray_weak, cx, |s, kind, scope| {
-                if scope == MenuScope::Native {
+                if scope == MenuScope::Native && row.hideable() {
                     Some(hide(s, kind, scope, &row))
                 } else {
                     None

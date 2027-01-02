@@ -220,6 +220,139 @@ pub(super) fn opens_in(
         })
 }
 
+/// The picture of the right-click menu step: Arke behind, and the menu style picked over it.
+pub(super) fn menu_style(
+    native: bool,
+    shape: Shape,
+    items: &[Entry],
+    size: Size<Pixels>,
+) -> Div {
+    let stage = Stage::new(size);
+    let k = stage.scale * 744. / WINDOW.width;
+    let menu = Zoom(stage.scale * 0.9);
+    canvas(size)
+        .child(
+            window(shape, items, k)
+                .absolute()
+                .left(stage.at(40.))
+                .top(stage.at(56.)),
+        )
+        .child(
+            menu_mock(native, &menu)
+                .absolute()
+                .left(stage.at(516.))
+                .top(stage.at(140.)),
+        )
+}
+
+fn menu_mock(native: bool, z: &Zoom) -> Div {
+    let (text, muted, line, fill, accent) = if native {
+        (
+            theme::win10_text(),
+            theme::win10_text_muted(),
+            theme::win10_line(),
+            theme::win10_pane_surface(),
+            theme::win10_accent(),
+        )
+    } else {
+        (
+            theme::text(),
+            theme::text_muted(),
+            theme::line(),
+            theme::surface(),
+            theme::signal(),
+        )
+    };
+    let row_h = if native { 25. } else { 30. };
+    let width = if native { 226. } else { 242. };
+    let pad = if native { 4. } else { 6. };
+    let row = |label: String, icon: Icon, strong: bool| {
+        menu_row(z, label, icon, text, muted, accent, row_h, strong)
+    };
+    let sep = || menu_separator(z, line);
+    let rows: Vec<Div> = if native {
+        vec![
+            row(t!("menu.open").into_owned(), Icon::Folder, true),
+            row(
+                t!("menu.open_with", name = "7-Zip").into_owned(),
+                Icon::FtArchive,
+                false,
+            ),
+            sep(),
+            row("WinRAR".to_owned(), Icon::FtArchive, false),
+            row(
+                t!("menu.open_arke_menu").into_owned(),
+                Icon::Menu,
+                false,
+            ),
+            sep(),
+            row(t!("menu.copy").into_owned(), Icon::Copy, false),
+            row(t!("menu.rename").into_owned(), Icon::Rename, false),
+            row(t!("menu.delete").into_owned(), Icon::Trash, false),
+            row(t!("menu.properties").into_owned(), Icon::Settings, false),
+        ]
+    } else {
+        vec![
+            row(t!("menu.open").into_owned(), Icon::Folder, true),
+            sep(),
+            row(t!("menu.copy").into_owned(), Icon::Copy, false),
+            row(t!("menu.rename").into_owned(), Icon::Rename, false),
+            row(t!("menu.delete").into_owned(), Icon::Trash, false),
+            sep(),
+            row(t!("menu.properties").into_owned(), Icon::Settings, false),
+        ]
+    };
+    div()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .w(z.px(width))
+        .py(z.px(pad))
+        .bg(fill)
+        .border_1()
+        .border_color(line)
+        .rounded(if native { z.px(1.) } else { z.px(8.) })
+        .shadow(theme::elev_window())
+        .children(rows)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn menu_row(
+    z: &Zoom,
+    label: String,
+    icon: Icon,
+    text: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+    row_h: f32,
+    strong: bool,
+) -> Div {
+    div()
+        .h(z.px(row_h))
+        .px(z.px(10.))
+        .flex()
+        .items_center()
+        .gap(z.px(8.))
+        .child(
+            div()
+                .w(z.px(18.))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(z.icon(icon, 14., if strong { accent } else { muted })),
+        )
+        .child(
+            z.text(label, 12.5, text)
+                .flex_1()
+                .min_w_0()
+                .when(strong, |d| d.font_weight(theme::FW_STRONG)),
+        )
+}
+
+fn menu_separator(z: &Zoom, line: Rgba) -> Div {
+    div().h(px(1.)).mx(z.px(8.)).my(z.px(4.)).bg(line)
+}
+
 fn canvas(size: Size<Pixels>) -> Div {
     div()
         .relative()

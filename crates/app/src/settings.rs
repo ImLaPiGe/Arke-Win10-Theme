@@ -1105,6 +1105,12 @@ pub(crate) struct Settings {
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
     pub(crate) search_skip_build_dirs: bool,
+    /// Whole-PC search lists matches in the folder shown and its subfolders before the other
+    /// results of the PC.
+    pub(crate) search_folder_first: bool,
+    /// Whole-PC search puts matches directly in the folder shown and matches in its subfolders
+    /// in separate groups.
+    pub(crate) search_split_subfolders: bool,
     /// Remember opened files and visited folders to rank "This PC" results
     /// (`search_history.rs`). Local only.
     pub(crate) search_history: bool,
@@ -1561,6 +1567,8 @@ impl Default for Settings {
             search_excluded: Vec::new(),
             search_defaults_added_back: Vec::new(),
             search_skip_build_dirs: false,
+            search_folder_first: false,
+            search_split_subfolders: false,
             search_history: true,
             remember_folders: true,
             remember_commands: true,

@@ -205,20 +205,37 @@ impl Explorer {
             cx,
             extras,
         ) else {
+            self.note_native_menu_fallback();
+            self.show_arke_context_menu(position, extended, targets.to_vec(), window, cx);
             return;
         };
         let targets = targets.to_vec();
         cx.spawn_in(window, async move |this, cx| {
             let result = outcome.recv_async().await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(Ok(NativeMenuOutcome::ArkeAction(index))) = result
-                    && let Some(action) = actions.get(index).copied()
-                {
-                    this.run_list_native_action(action, position, extended, targets, window, cx);
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(Ok(NativeMenuOutcome::ArkeAction(index))) => {
+                    if let Some(action) = actions.get(index).copied() {
+                        this.run_list_native_action(
+                            action, position, extended, targets, window, cx,
+                        );
+                    }
                 }
+                // The native menu could not open (or its thread went away): fall back to Arke's
+                // own menu at the same point instead of leaving the right-click with nothing.
+                Ok(Err(_)) | Err(_) => {
+                    this.show_arke_context_menu(position, extended, targets, window, cx);
+                }
+                Ok(Ok(_)) => {}
             });
         })
         .detach();
+    }
+
+    /// Tells the window that the native menu was unavailable and Arke's own menu took over.
+    pub(crate) fn note_native_menu_fallback(&self) {
+        let _ = self
+            .events_tx
+            .send(AppEvent::Notice(Ok(t!("notice.native_menu_fallback").into_owned())));
     }
 
     /// Starts the native Windows menu on a background thread and returns the channel that tells
@@ -283,12 +300,16 @@ impl Explorer {
         };
         let (done, outcome) = flume::bounded(1);
         spawn_thread("native-shell-menu", move || {
-            let result =
-                shell.native_context_menu(&paths, background, extended, client, owner, style);
+            // A test hook so the fallback can be reproduced on a healthy shell too.
+            let result = if std::env::var_os("ARKE_FORCE_NATIVE_MENU_FAIL").is_some() {
+                Err(ShellError::Unsupported)
+            } else {
+                shell.native_context_menu(&paths, background, extended, client, owner, style)
+            };
             match &result {
-                Err(e) => {
-                    let message = t!("error.system_menu_failed", error = e).into_owned();
-                    let _ = tx.send(AppEvent::Notice(Err(message)));
+                Err(_) => {
+                    let message = t!("notice.native_menu_fallback").into_owned();
+                    let _ = tx.send(AppEvent::Notice(Ok(message)));
                 }
                 Ok(NativeMenuOutcome::Ran) => {
                     // As after a command from Arke's own menu: refresh what commands like "Pin to

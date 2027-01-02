@@ -58,6 +58,28 @@ pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
     )
 }
 
+/// Whole-PC search shows the folder shown and its subfolders before the rest of the PC.
+pub(super) fn folder_first(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("settings.search_folder_first"),
+        Some(t!("settings.search_folder_first_desc")),
+        switch("search-folder-first", p.s.search_folder_first, |st| {
+            st.search_folder_first = !st.search_folder_first;
+        }),
+    )
+}
+
+/// Whole-PC search lists matches directly in the folder shown and in its subfolders separately.
+pub(super) fn split_subfolders(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("settings.search_split_subfolders"),
+        Some(t!("settings.search_split_subfolders_desc")),
+        switch("search-split-subfolders", p.s.search_split_subfolders, |st| {
+            st.search_split_subfolders = !st.search_split_subfolders;
+        }),
+    )
+}
+
 pub(super) fn skip_build(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Subfolders,

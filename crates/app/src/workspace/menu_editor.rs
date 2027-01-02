@@ -130,6 +130,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 pub(super) enum NativeDrop {
     /// Before row `n` of the top-level preview; after the last for their number.
     Row(usize),
+    /// Before row `n` of the separate Arke submenu preview; after the last for their number.
+    ArkeRow(usize),
 }
 
 /// The places that say so when what is dragged over them can't go there.

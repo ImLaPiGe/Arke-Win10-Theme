@@ -184,6 +184,46 @@ pub(super) fn customize(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEle
     )
 }
 
+/// "How to change the right-click menu": three short steps under its own title, so the two
+/// styles and the drag-order page are easy to find without reading every card.
+pub(super) fn context_menu_guide(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let steps = div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_6())
+        .children(
+            [
+                t!("welcome.menu_how_1"),
+                t!("welcome.menu_how_2"),
+                t!("welcome.menu_how_3"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(ix, line)| {
+                div()
+                    .flex()
+                    .gap(theme::s_8())
+                    .text_size(theme::fs_13())
+                    .text_color(theme::text_muted())
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(theme::FW_STRONG)
+                            .text_color(theme::text())
+                            .child(format!("{}.", ix + 1)),
+                    )
+                    .child(line)
+            }),
+        );
+    super::rows::row_over(
+        Icon::Menu,
+        t!("settings.context_menu_guide"),
+        None,
+        None,
+        steps.into_any_element(),
+    )
+}
+
 /// "Customize Windows menu order": the native Windows 10 context menu's own configuration page,
 /// separate from Arke's own menus.
 pub(super) fn native_customize(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {

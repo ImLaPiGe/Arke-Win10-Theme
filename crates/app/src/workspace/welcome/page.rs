@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! The welcome page itself: four steps, laid out like the highlights after an update
+//! The welcome page itself: five steps, laid out like the highlights after an update
 //! (`full_page.rs`), each with a picture beside it.
 //!
 //! 1. The way of working: Arke's own, or as in File Explorer, Total/Double Commander, Directory
 //!    Opus/XYplorer or Finder, each a preset of existing settings (`onboarding.rs`).
 //! 2. The look: theme, where the tabs go and the file icons, which change as they are picked, as
 //!    in Settings.
-//! 3. Opening folders in Arke: not at all (picked), folders from other apps, or Win+E as well,
+//! 3. The right-click menu: the classic Windows 10 menu or Arke's own, with a short guide to
+//!    changing it later (`native_context_menu`).
+//! 4. Opening folders in Arke: not at all (picked), folders from other apps, or Win+E as well,
 //!    with keeping Arke running, the Start menu shortcut and starting with Windows. Nothing
 //!    outside Arke is ticked unless the user ticks it.
-//! 4. What Arke is most used for, each with a clip.
+//! 5. What Arke is most used for, each with a clip.
 //!
 //! The pictures of the first three are Arke drawn small, as the choices so far would have it
 //! (`preview.rs`). Every choice is a value Settings has. Only the look applies as it is picked;
@@ -51,18 +53,26 @@ use crate::theme::{self, OverLights};
 enum Step {
     Habits,
     Look,
+    Menu,
     Connect,
     Know,
 }
 
 impl Step {
-    const ALL: [Self; 4] = [Self::Habits, Self::Look, Self::Connect, Self::Know];
+    const ALL: [Self; 5] = [
+        Self::Habits,
+        Self::Look,
+        Self::Menu,
+        Self::Connect,
+        Self::Know,
+    ];
 
     /// Its name in the bottom row.
     fn name(self) -> Cow<'static, str> {
         match self {
             Self::Habits => t!("welcome.step_habits"),
             Self::Look => t!("welcome.sum_look"),
+            Self::Menu => t!("welcome.step_menu"),
             Self::Connect => t!("welcome.sum_connect"),
             Self::Know => t!("welcome.step_know"),
         }
@@ -72,6 +82,7 @@ impl Step {
         match self {
             Self::Habits => t!("onboarding.welcome"),
             Self::Look => t!("onboarding.look_title"),
+            Self::Menu => t!("welcome.step_menu"),
             Self::Connect => t!("onboarding.connect_title"),
             Self::Know => t!("welcome.step_know"),
         }
@@ -81,6 +92,7 @@ impl Step {
         match self {
             Self::Habits => t!("welcome.lead"),
             Self::Look => t!("onboarding.look_desc"),
+            Self::Menu => t!("welcome.menu_lead"),
             Self::Connect => t!("welcome.connect_lead"),
             Self::Know => t!("welcome.know_lead"),
         }
@@ -91,6 +103,7 @@ impl Step {
         match self {
             Self::Habits => 0,
             Self::Look => 2,
+            Self::Menu => 2,
             Self::Connect => 1,
             Self::Know => 3,
         }
@@ -184,10 +197,11 @@ enum Group {
     Theme,
     Tabs,
     Icons,
+    Menu,
     Takeover,
 }
 
-const GROUPS: usize = 5;
+const GROUPS: usize = 6;
 
 /// The page's state: where it is, and what is picked, held until Get started.
 pub(crate) struct WelcomePage {
@@ -612,6 +626,91 @@ impl WelcomePage {
         .into_any_element()
     }
 
+    /// The right-click menu: classic Windows 10 or Arke's own, then how to change it later.
+    fn menu_style(&self, s: &Settings, ink: &OverLights, window: &Window) -> AnyElement {
+        let (focus, held) = self.held(Group::Menu, window);
+        let choices = [false, true];
+        let native = s.native_context_menu;
+        let picks: Vec<OnPick> = choices
+            .iter()
+            .map(|&on| -> OnPick { Rc::new(move |cx| set(cx, |s| s.native_context_menu = on)) })
+            .collect();
+        let rows = choices
+            .iter()
+            .enumerate()
+            .map(|(ix, &on)| {
+                let (name, desc) = if on {
+                    (t!("welcome.menu_native"), t!("welcome.menu_native_desc"))
+                } else {
+                    (t!("welcome.menu_arke"), t!("welcome.menu_arke_desc"))
+                };
+                option_row(
+                    ("welcome-menu", ix),
+                    (name, desc),
+                    native == on,
+                    held,
+                    Rc::clone(&picks[ix]),
+                    ink,
+                )
+            })
+            .collect();
+        let at = choices.iter().position(|&on| on == native);
+        let guide = div()
+            .mt(theme::s_8())
+            .px(theme::s_12())
+            .py(theme::s_8())
+            .flex()
+            .flex_col()
+            .gap(theme::s_4())
+            .rounded(theme::r_8())
+            .border_1()
+            .border_color(ink.line)
+            .bg(ink.on)
+            .child(
+                div()
+                    .text_size(theme::fs_12())
+                    .font_weight(theme::FW_STRONG)
+                    .text_color(ink.text)
+                    .child(t!("welcome.menu_how_title")),
+            )
+            .children(
+                [
+                    t!("welcome.menu_how_1"),
+                    t!("welcome.menu_how_2"),
+                    t!("welcome.menu_how_3"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(ix, line)| {
+                    div()
+                        .flex()
+                        .gap(theme::s_6())
+                        .text_size(theme::fs_12())
+                        .text_color(ink.soft)
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(theme::FW_STRONG)
+                                .child(format!("{}.", ix + 1)),
+                        )
+                        .child(line)
+                }),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .child(column(panel::radio_group_with(
+                "welcome-menus",
+                t!("welcome.step_menu"),
+                &focus,
+                picks,
+                at,
+                rows,
+            )))
+            .child(guide)
+            .into_any_element()
+    }
+
     /// Two choices side by side, each a picture and its name.
     fn cards(
         &self,
@@ -884,6 +983,7 @@ impl WelcomePage {
                 };
                 match step {
                     Step::Look => self.look(s, ink, window, cx),
+                    Step::Menu => self.menu_style(s, ink, window),
                     Step::Connect => self.connect(s, ink, window, cx),
                     Step::Habits | Step::Know => self.habits(ink, window, cx),
                 }
@@ -935,6 +1035,13 @@ impl WelcomePage {
         let shape = self.shape(s);
         let picture = if self.step == Step::Connect {
             preview::opens_in(self.connect_now(s).takeover, shape, &self.sample, size)
+        } else if self.step == Step::Menu {
+            preview::menu_style(
+                s.native_context_menu,
+                shape,
+                &self.sample,
+                size,
+            )
         } else {
             preview::arke(shape, &self.sample, size)
         }

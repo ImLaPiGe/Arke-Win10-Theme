@@ -6698,3 +6698,22 @@ error.menu_command_failed:
   uk: 'Команду не виконано: %{error}'
   sk: 'Príkaz sa nevykonal: %{error}'
   cs: 'Příkaz se neprovedl: %{error}'
+
+notice.native_menu_fallback:
+  en: "Windows classic menu isn't available here; switched to Arke's menu."
+  zh-TW: "Windows 原始選單暫時無法使用，已自動改用 Arke 選單。"
+  zh-CN: "Windows 原版右键菜单暂时不可用，已自动改用 Arke 菜单。"
+  de: "Das klassische Windows-Menü ist hier nicht verfügbar; Arkes Menü wird verwendet."
+  es: "El menú clásico de Windows no está disponible; se ha cambiado al menú de Arke."
+  pt-BR: "O menu clássico do Windows não está disponível; usando o menu do Arke."
+  ja: "Windows 標準メニューを表示できないため、Arke のメニューに切り替えました。"
+  ru: "Классическое меню Windows недоступно; переключено на меню Arke."
+  fr: "Le menu classique de Windows n'est pas disponible ; passage au menu d'Arke."
+  ko: "Windows 기본 메뉴를 표시할 수 없어 Arke 메뉴로 전환했습니다."
+  th: "เมนู Windows แบบคลาสสิกใช้ไม่ได้ในตอนนี้ เปลี่ยนเป็นเมนูของ Arke แล้ว"
+  vi: "Menu Windows cổ điển không khả dụng; đã chuyển sang menu của Arke."
+  it: "Il menu classico di Windows non è disponibile; passaggio al menu di Arke."
+  pl: "Klasyczne menu Windows jest niedostępne; przełączono na menu Arke."
+  uk: "Класичне меню Windows недоступне; перемкнено на меню Arke."
+  sk: "Klasická ponuka Windows nie je dostupná; prepnuté na ponuku Arke."
+  cs: "Klasická nabídka Windows není dostupná; přepnuto na nabídku Arke."

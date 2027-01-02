@@ -27,7 +27,6 @@ use super::super::drop_policy::Role;
 use super::super::hover_info::Spot;
 use super::super::layout;
 use super::super::search_select::rel_entry;
-use super::super::similar::hit_at_row;
 use super::super::tagging::{TagDrag, carried, tag_over};
 use super::super::{
     DragPreview, DraggedFiles, DropPlace, ErrorAction, Explorer, GoUp, HoverList as _, Look,
@@ -1567,21 +1566,31 @@ impl Explorer {
         };
         // "Search in this folder": locations start at that folder, below the folder shown.
         let base = self.search_in_name().map(PathBuf::from);
-        // "Similar results" (#396) is a row between hits, not a hit.
-        let similar = self.similar_row();
-        let at = similar.map(|(at, _)| at);
+        // "Similar results" (#396) and the gap between the shown folder and the rest of the PC are
+        // rows between hits, not hits.
+        let similar = self.search_similar_row();
+        let subfolders = self.search_subfolders_row();
+        let divider = self.search_divider_row();
         // The hits on screen, as entries named by their path as the rows of expanded folders are:
         // they are looked up and drawn like those.
         let entries: Vec<Entry> = range
             .clone()
-            .filter_map(|row| results.hits.get(hit_at_row(row, at)?))
+            .filter_map(|row| results.hits.get(self.search_hit_at_row(row)?))
             .map(|hit| rel_entry(hit))
             .collect();
         let marks = self.hit_marks(&results.root, &entries, cx);
         let mut drawn = entries.iter().enumerate();
         let mut rows = Vec::with_capacity(range.len());
         for row in range {
-            match hit_at_row(row, at) {
+            if subfolders == Some(row) {
+                rows.push(self.local_first_row_element(row, true, focused, cx));
+                continue;
+            }
+            if divider == Some(row) {
+                rows.push(self.local_first_row_element(row, false, focused, cx));
+                continue;
+            }
+            match self.search_hit_at_row(row) {
                 None => {
                     if let Some((_, kind)) = similar {
                         rows.push(self.similar_row_element(row, kind, None, focused, cx));

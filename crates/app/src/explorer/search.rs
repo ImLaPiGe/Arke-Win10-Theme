@@ -14,8 +14,8 @@ use std::sync::Arc;
 use arke_core::{SearchHit, SearchResults, SearchService, SearchSort};
 use gpui::{Context, ScrollStrategy, UniformListScrollHandle};
 
+use super::Explorer;
 use super::search_select::Fresh;
-use super::{Explorer, similar};
 
 /// A pane's search: its mode, the walk and what it found. The search ends with
 /// [`Search::end`], which drops all of it at once.
@@ -61,6 +61,8 @@ pub(crate) struct Search {
     /// The results are what is on the shelf (`shelf_ops.rs`), listed again whenever it changes
     /// for as long as this is held. `mode` is on meanwhile, with nothing typed too.
     pub(super) shelf: Option<gpui::Subscription>,
+    /// Whole-PC search's optional current-folder-first results (`local_first.rs`).
+    pub(super) local_first: super::local_first::LocalFirst,
     /// The keyboard cursor in the results.
     pub(crate) cursor: Option<usize>,
     /// The results list's scroll position.
@@ -85,6 +87,7 @@ impl Search {
             stale: false,
             tagged: None,
             shelf: None,
+            local_first: super::local_first::LocalFirst::default(),
             cursor: None,
             scroll: UniformListScrollHandle::new(),
         }
@@ -104,6 +107,7 @@ impl Search {
         self.stale = false;
         self.tagged = None;
         self.shelf = None;
+        self.local_first.clear();
         self.cursor = None;
         self.global = false;
     }
@@ -205,7 +209,7 @@ impl Explorer {
     /// when those settings are on) is not in the first level either. While another listing is
     /// on its way (a setting just changed what it holds) there is none, and the index or the
     /// walk gives the first level as before.
-    fn root_listing(&self, root: &Path) -> Option<arke_core::RootListing> {
+    pub(super) fn root_listing(&self, root: &Path) -> Option<arke_core::RootListing> {
         if self.pending.is_some()
             || self.display.hidden_rules != arke_core::entry::hidden_rules_version()
         {
@@ -218,10 +222,11 @@ impl Explorer {
     }
 
     pub(crate) fn handle_search(&mut self, results: SearchResults, cx: &mut Context<Self>) {
-        if !self.search.mode
-            || self.search.global
-            || results.generation != self.search.service.current_gen()
-        {
+        if !self.search.mode || results.generation != self.search.service.current_gen() {
+            return;
+        }
+        if self.search.global {
+            self.handle_local_first_search(results, cx);
             return;
         }
         if self.fall_back_to_similar(&results) {
@@ -241,7 +246,7 @@ impl Explorer {
         self.search.relevance = None;
         if let Some(sort) = self.search.sort {
             self.search.relevance = Some(Arc::clone(&results.hits));
-            results.hits = Arc::new(similar::sort_hits(&results.hits, results.similar, sort));
+            results.hits = Arc::new(self.sort_search_hits(&results.hits, results.similar, sort));
         }
         results
     }
@@ -255,7 +260,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         self.search.sort = arke_core::SearchSort::after_click(self.search.sort, column);
-        let Some(results) = self.search.results.as_mut() else {
+        let Some(results) = self.search.results.as_ref() else {
             cx.notify();
             return;
         };
@@ -263,18 +268,29 @@ impl Explorer {
             .search
             .cursor
             .and_then(|ix| results.hits.get(ix).cloned());
+        let similar = results.similar;
         let relevance = self
             .search
             .relevance
             .take()
             .unwrap_or_else(|| Arc::clone(&results.hits));
-        match self.search.sort {
-            Some(sort) => {
-                results.hits = Arc::new(similar::sort_hits(&relevance, results.similar, sort));
-                self.search.relevance = Some(relevance);
+        let sorted = self
+            .search
+            .sort
+            .map(|sort| self.sort_search_hits(&relevance, similar, sort));
+        if let Some(results) = self.search.results.as_mut() {
+            match sorted {
+                Some(sorted) => {
+                    results.hits = Arc::new(sorted);
+                    self.search.relevance = Some(relevance);
+                }
+                None => results.hits = relevance,
             }
-            None => results.hits = relevance,
         }
+        let Some(results) = self.search.results.as_ref() else {
+            cx.notify();
+            return;
+        };
         if let Some(hit) = at
             && let Some(ix) = results.hits.iter().position(|h| Arc::ptr_eq(h, &hit))
         {

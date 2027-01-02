@@ -3,7 +3,7 @@
 // Additional terms under section 7 of the license: see NOTICE.
 
 //! GPUI tests for the welcome page (`workspace/welcome.rs`, `onboarding.rs`): the first run's
-//! first tab, its four steps by keyboard and mouse, Get started writing what was picked at once
+//! first tab, its five steps by keyboard and mouse, Get started writing what was picked at once
 //! and turning the tab into Home, leaving it changing nothing, each preset setting exactly its
 //! settings, the look applying as it is picked, folder handling held until Get started, narrow
 //! windows, opening it again from the command palette and Settings, and the What's new entry
@@ -91,6 +91,7 @@ fn heading(cx: &mut VisualTestContext) -> String {
     let steps = [
         t!("onboarding.welcome"),
         t!("onboarding.look_title"),
+        t!("welcome.step_menu"),
         t!("onboarding.connect_title"),
         t!("welcome.step_know"),
     ];
@@ -103,7 +104,7 @@ fn heading(cx: &mut VisualTestContext) -> String {
 }
 
 /// On a first run (and only then) the window's first and only tab is the welcome page, the
-/// keyboard on Next; Enter goes through the four steps, and at the end turns that same tab into
+/// keyboard on Next; Enter goes through the five steps, and at the end turns that same tab into
 /// Home, with a note on where the page is found again. Nothing was picked, so nothing changes.
 #[gpui::test]
 fn a_first_run_starts_on_the_welcome_page_and_enter_gets_started(cx: &mut TestAppContext) {
@@ -120,6 +121,7 @@ fn a_first_run_starts_on_the_welcome_page_and_enter_gets_started(cx: &mut TestAp
     for title in [
         t!("onboarding.welcome"),
         t!("onboarding.look_title"),
+        t!("welcome.step_menu"),
         t!("onboarding.connect_title"),
     ] {
         assert_eq!(heading(cx), title);
@@ -180,7 +182,7 @@ fn a_first_run_on_a_folder_keeps_the_folder(cx: &mut TestAppContext) {
 fn starting_right_away_leaves_windows_alone(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
-    click(cx, "welcome-name-2");
+    click(cx, "welcome-name-3");
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let takeover = screen
@@ -292,7 +294,7 @@ fn the_step_names_and_back_turn_the_page(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
     assert!(cx.debug_bounds("welcome-back").is_none(), "names do it");
-    click(cx, "welcome-name-3");
+    click(cx, "welcome-name-4");
     assert_eq!(heading(cx), t!("welcome.step_know"));
     assert!(cx.debug_bounds("welcome-skip").is_none(), "Get started is");
     click(cx, "welcome-back");
@@ -307,7 +309,7 @@ fn the_step_names_and_back_turn_the_page(cx: &mut TestAppContext) {
 fn the_topics_are_chosen_with_the_arrow_keys(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
-    click(cx, "welcome-name-3");
+    click(cx, "welcome-name-4");
     click(cx, "welcome-topic-0");
     assert_eq!(
         focused(cx),
@@ -441,7 +443,7 @@ fn the_look_applies_as_it_is_picked(cx: &mut TestAppContext) {
 fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
-    click(cx, "welcome-name-2");
+    click(cx, "welcome-name-3");
     let before = chosen(cx);
     // The most it offers: with Win+E on Windows, folders alone elsewhere.
     if cfg!(windows) {
@@ -470,7 +472,7 @@ fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
 fn keep_running_can_only_go_off_without_taking_over(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
-    click(cx, "welcome-name-2");
+    click(cx, "welcome-name-3");
     click(cx, "welcome-takeover-1");
     click(cx, "welcome-keep-running");
     click(cx, "welcome-takeover-0");

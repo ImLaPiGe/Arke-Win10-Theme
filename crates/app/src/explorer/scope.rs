@@ -431,6 +431,7 @@ impl Explorer {
             // Subfolders <-> this PC: old results can't stay.
             self.search.service.stop();
             self.search.root = None;
+            self.search.local_first.clear();
             self.search.results = None;
             self.search.cursor = None;
             self.reset_search_pick();
@@ -774,7 +775,11 @@ impl Explorer {
             Ask::Changed => Fresh::Changed,
         };
         if self.search_tagged(why, cx) {
+            self.search.local_first.clear();
             return;
+        }
+        if ask == Ask::Typed {
+            self.sync_local_first(cx);
         }
         self.watch_global(cx);
         self.join_open_searches(cx);
@@ -832,9 +837,7 @@ impl Explorer {
                     full(found.similar.as_ref().map_or(0, Vec::len)),
                 );
                 let results = to_results(found, this.search.service.current_gen());
-                if this.show_search_results(results, why) {
-                    cx.notify();
-                }
+                this.deliver_global_results(results, why, cx);
                 this.pc_sorted(cx);
                 // Something changed while it ran.
                 this.ask_again_if_due(cx);
@@ -975,7 +978,7 @@ impl Explorer {
         }));
     }
 
-    fn computer_enabled(cx: &App) -> bool {
+    pub(super) fn computer_enabled(cx: &App) -> bool {
         GlobalSearch::global(cx).is_some_and(|g| g.read(cx).enabled())
     }
 

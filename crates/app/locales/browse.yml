@@ -3476,6 +3476,42 @@ list.search_failed_hint:
   uk: "Папку переміщено або видалено, її диск чи сервер не підключено, або у вас немає до неї доступу"
   sk: "Priečinok bol presunutý alebo odstránený, jeho jednotka alebo server nie je pripojený, alebo k nemu nemáte prístup"
   cs: "Složka byla přesunuta nebo odstraněna, její jednotka nebo server není připojen, nebo k ní nemáte přístup"
+list.computer_files:
+  en: Computer files
+  zh-TW: 電腦檔案
+  zh-CN: 电脑文件
+  de: Dateien auf diesem PC
+  es: Archivos del equipo
+  pt-BR: Arquivos deste computador
+  ja: PC のファイル
+  ru: "Файлы на компьютере"
+  fr: "Fichiers de l’ordinateur"
+  ko: "컴퓨터 파일"
+  th: "ไฟล์ในคอมพิวเตอร์"
+  vi: Tệp trên máy tính
+  it: File del computer
+  pl: Pliki na komputerze
+  uk: "Файли на комп’ютері"
+  sk: Súbory v počítači
+  cs: Soubory v počítači
+list.subfolders:
+  en: Subfolders
+  zh-TW: 子資料夾
+  zh-CN: 子文件夹
+  de: Unterordner
+  es: Subcarpetas
+  pt-BR: Subpastas
+  ja: サブフォルダー
+  ru: "Подпапки"
+  fr: "Sous-dossiers"
+  ko: "하위 폴더"
+  th: "โฟลเดอร์ย่อย"
+  vi: Thư mục con
+  it: Sottocartelle
+  pl: Podfoldery
+  uk: "Підпапки"
+  sk: Priečinky
+  cs: Podsložky
 list.similar:
   en: Similar results
   zh-TW: 相近結果

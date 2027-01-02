@@ -73,6 +73,7 @@ mod kept_search;
 mod late_files;
 mod layout;
 mod length;
+mod local_first;
 mod localized_names;
 mod marquee;
 mod navigation;
@@ -1893,6 +1894,7 @@ impl Explorer {
                 self.update_search(cx);
             }
         }
+        self.local_first_settings_changed(cx);
         cx.notify();
     }
 

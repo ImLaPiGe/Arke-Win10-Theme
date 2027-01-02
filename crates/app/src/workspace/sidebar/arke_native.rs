@@ -91,25 +91,30 @@ impl Workspace {
             view.spawn_native_context_menu(position, &targets, extended, window, cx, extras)
         });
         let Some(outcome) = outcome else {
-            return true;
+            view.update(cx, |view, _| view.note_native_menu_fallback());
+            return false;
         };
         cx.spawn_in(window, async move |this, cx| {
             let result = outcome.recv_async().await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(Ok(NativeMenuOutcome::ArkeAction(index))) = result
-                    && let Some(action) = actions.get(index).cloned()
-                {
-                    match action {
-                        PlaceNativeAction::Run(action) => {
-                            this.run_sidebar_action(action, window, cx);
-                        }
-                        PlaceNativeAction::OpenFullMenu => {
-                            this.open_arke_folder_menu(
-                                position, items, extended, by_key, window, cx,
-                            );
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(Ok(NativeMenuOutcome::ArkeAction(index))) => {
+                    if let Some(action) = actions.get(index).cloned() {
+                        match action {
+                            PlaceNativeAction::Run(action) => {
+                                this.run_sidebar_action(action, window, cx);
+                            }
+                            PlaceNativeAction::OpenFullMenu => {
+                                this.open_arke_folder_menu(
+                                    position, items, extended, by_key, window, cx,
+                                );
+                            }
                         }
                     }
                 }
+                Ok(Err(_)) | Err(_) => {
+                    this.open_arke_folder_menu(position, items, extended, by_key, window, cx);
+                }
+                Ok(Ok(_)) => {}
             });
         })
         .detach();

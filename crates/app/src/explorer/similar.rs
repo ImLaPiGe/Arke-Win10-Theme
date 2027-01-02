@@ -71,6 +71,23 @@ impl SimilarRow {
     }
 }
 
+/// One row layout of the search results with the local-first group rows.
+#[derive(Clone, Copy, Debug)]
+struct SearchLayout {
+    direct: usize,
+    local: usize,
+    exact: usize,
+    sub_row: Option<usize>,
+    sub_first: usize,
+    sub_visible: usize,
+    pc_row: Option<usize>,
+    pc_first: usize,
+    pc_visible: usize,
+    after_exact: usize,
+    similar_row: Option<usize>,
+    total: usize,
+}
+
 /// `hits` in `sort` order, with the last `similar` of them (the similar matches) kept after the
 /// others.
 pub(crate) fn sort_hits(
@@ -85,6 +102,7 @@ pub(crate) fn sort_hits(
 }
 
 /// Hit at list row `row` when the extra row is at `at`; `None` for the extra row itself.
+#[cfg(test)]
 pub(crate) const fn hit_at_row(row: usize, at: Option<usize>) -> Option<usize> {
     match at {
         Some(at) if row == at => None,
@@ -194,6 +212,128 @@ impl Explorer {
         })
     }
 
+    /// The search list's rows while the current-folder-first option splits the results: where the
+    /// subfolders and rest-of-PC group rows sit, which hits show under each fold, and where
+    /// "Similar results" starts.
+    fn search_layout(&self) -> Option<SearchLayout> {
+        if !self.search.mode {
+            return None;
+        }
+        let results = self.search.results.as_ref()?;
+        let sections = self.search.local_first.sections(results)?;
+        let local = &self.search.local_first;
+        let has_similar = self.similar_row().is_some();
+        let similar_count = results.hits.len().saturating_sub(sections.exact);
+        let mut row = sections.direct;
+        let sub_row = sections.sub_row.then_some(row);
+        if sections.sub_row {
+            row += 1;
+        }
+        let sub_first = row;
+        let sub_visible = if sections.sub_row && !local.subfolders_collapsed() {
+            sections.local - sections.direct
+        } else {
+            0
+        };
+        row += sub_visible;
+        let pc_row = sections.pc_row.then_some(row);
+        if sections.pc_row {
+            row += 1;
+        }
+        let pc_first = row;
+        let pc_visible = if sections.pc_row && !local.collapsed() {
+            sections.exact - sections.local
+        } else {
+            0
+        };
+        row += pc_visible;
+        let after_exact = row;
+        let similar_row = has_similar.then_some(after_exact);
+        let total = after_exact + usize::from(has_similar) + similar_count;
+        Some(SearchLayout {
+            direct: sections.direct,
+            local: sections.local,
+            exact: sections.exact,
+            sub_row,
+            sub_first,
+            sub_visible,
+            pc_row,
+            pc_first,
+            pc_visible,
+            after_exact,
+            similar_row,
+            total,
+        })
+    }
+
+    /// Where the "Subfolders" group row is, when the folder shown and its subfolders both have
+    /// matches and the split option is on.
+    pub(super) fn search_subfolders_row(&self) -> Option<usize> {
+        self.search_layout()?.sub_row
+    }
+
+    /// Where the "PC files" section row is, when the current folder's hits and the rest of the PC
+    /// both have matches: a row of its own between the two sections of the results.
+    pub(super) fn search_divider_row(&self) -> Option<usize> {
+        self.search_layout()?.pc_row
+    }
+
+    /// "Similar results"' display row, moved down by the local-first group rows above it.
+    pub(super) fn search_similar_row(&self) -> Option<(usize, SimilarRow)> {
+        let (_, kind) = self.similar_row()?;
+        let at = match self.search_layout() {
+            Some(layout) => return layout.similar_row.map(|row| (row, kind)),
+            None => self.similar_row()?.0,
+        };
+        Some((at, kind))
+    }
+
+    /// The hit at search-list row `row`; `None` for a group row, a folded section's hidden hits,
+    /// or "Similar results".
+    pub(super) fn search_hit_at_row(&self, row: usize) -> Option<usize> {
+        if !self.search.mode {
+            return None;
+        }
+        if let Some(layout) = self.search_layout() {
+            if row < layout.direct {
+                return Some(row);
+            }
+            if layout.sub_row == Some(row) {
+                return None;
+            }
+            if layout.sub_visible > 0
+                && row >= layout.sub_first
+                && row < layout.sub_first + layout.sub_visible
+            {
+                return Some(layout.direct + (row - layout.sub_first));
+            }
+            if layout.pc_row == Some(row) {
+                return None;
+            }
+            if layout.pc_visible > 0
+                && row >= layout.pc_first
+                && row < layout.pc_first + layout.pc_visible
+            {
+                return Some(layout.local + (row - layout.pc_first));
+            }
+            if layout.similar_row == Some(row) {
+                return None;
+            }
+            if row >= layout.after_exact && row < layout.total {
+                let start = layout.after_exact + usize::from(layout.similar_row.is_some());
+                if row >= start {
+                    return Some(layout.exact + (row - start));
+                }
+            }
+            return None;
+        }
+        match self.similar_row().map(|(at, _)| at) {
+            Some(at) if row == at => None,
+            Some(at) if row > at => Some(row - 1),
+            _ => Some(row),
+        }
+    }
+
     /// Whether the keyboard cursor is on "Similar results" (and the row is there to be on).
     pub(crate) fn similar_focused(&self) -> bool {
         self.similar.focus
@@ -210,7 +350,7 @@ impl Explorer {
         self.similar.focus = true;
         if self.search.mode {
             self.search.cursor = None;
-            let at = self.similar_row().map_or(0, |(at, _)| at);
+            let at = self.search_similar_row().map_or(0, |(at, _)| at);
             self.search
                 .scroll
                 .scroll_to_item(at, ScrollStrategy::Nearest);
@@ -345,21 +485,45 @@ impl Explorer {
         if matches!(step, Step::Left | Step::Right) {
             return false;
         }
-        let Some((at, SimilarRow::Closed | SimilarRow::Open)) = self.similar_row() else {
+        let has_similar = matches!(
+            self.similar_row(),
+            Some((_, SimilarRow::Closed | SimilarRow::Open))
+        );
+        let has_groups =
+            self.search_subfolders_row().is_some() || self.search_divider_row().is_some();
+        if !has_similar && !has_groups {
             return false;
-        };
+        }
         let current = if self.similar_focused() {
-            Some(at)
+            self.search_similar_row().map(|(row, _)| row)
         } else {
-            self.search.cursor.map(|ix| row_of_hit(ix, Some(at)))
+            self.search.cursor.map(|ix| self.search_row_of(ix))
         };
         let rows = Lines {
             len: self.search_row_count(),
             across: 1,
             page: self.page_rows(window),
         };
-        match hit_at_row(rows.target(current, step), Some(at)) {
-            None => self.focus_similar_row(landing, cx),
+        let mut target = rows.target(current, step);
+        while self.search_subfolders_row() == Some(target)
+            || self.search_divider_row() == Some(target)
+        {
+            let next = rows.target(Some(target), step);
+            if next == target {
+                break;
+            }
+            target = next;
+        }
+        match self.search_hit_at_row(target) {
+            None
+                if has_similar
+                    && self
+                        .search_similar_row()
+                        .is_some_and(|(row, _)| row == target) =>
+            {
+                self.focus_similar_row(landing, cx);
+            }
+            None => return true,
             Some(ix) => self.land_on(ix, landing, cx),
         }
         true
@@ -374,15 +538,41 @@ impl Explorer {
         }
     }
 
-    /// Rows in the results list: the hits and the extra row.
+    /// Rows in the results list: the hits, the local-first group rows and "Similar results";
+    /// folded sections' hits take no rows.
     pub(crate) fn search_row_count(&self) -> usize {
+        if let Some(layout) = self.search_layout() {
+            return layout.total;
+        }
         let hits = self.search.results.as_ref().map_or(0, |r| r.hits.len());
         hits + usize::from(self.similar_row().is_some())
     }
 
     /// List row of hit `ix` (for scrolling to it).
     pub(crate) fn search_row_of(&self, ix: usize) -> usize {
-        row_of_hit(ix, self.similar_row().map(|(at, _)| at))
+        if !self.search.mode {
+            return row_of_hit(ix, self.similar_row().map(|(at, _)| at));
+        }
+        if let Some(layout) = self.search_layout() {
+            if ix < layout.direct {
+                return ix;
+            }
+            if ix < layout.local {
+                return match layout.sub_row {
+                    Some(row) if self.search.local_first.subfolders_collapsed() => row,
+                    _ => layout.sub_first + (ix - layout.direct),
+                };
+            }
+            if ix < layout.exact {
+                return match layout.pc_row {
+                    Some(row) if self.search.local_first.collapsed() => row,
+                    _ => layout.pc_first + (ix - layout.local),
+                };
+            }
+            let start = layout.after_exact + usize::from(layout.similar_row.is_some());
+            return start + (ix - layout.exact);
+        }
+        ix + usize::from(self.similar_row().is_some_and(|(at, _)| ix >= at))
     }
 
     /// Opens or closes "Similar results" (a click on the row, or a screen reader's expand and
@@ -524,6 +714,105 @@ impl Explorer {
         } else {
             Pixels::ZERO
         }
+    }
+
+    /// The group row between the shown folder's hits and its subfolders, or between the folder's
+    /// results and the rest of the PC: "Subfolders" or "PC files", with the same chevron, colors
+    /// and line as "Similar results", opened by default and folded by a click.
+    pub(super) fn local_first_row_element(
+        &self,
+        row: usize,
+        subfolders: bool,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = if subfolders {
+            !self.search.local_first.subfolders_collapsed()
+        } else {
+            !self.search.local_first.collapsed()
+        };
+        let debug_id = if subfolders {
+            "local-subfolders-row"
+        } else {
+            "local-first-row"
+        };
+        let label = SharedString::from(if subfolders {
+            t!("list.subfolders").into_owned()
+        } else {
+            t!("list.computer_files").into_owned()
+        });
+        let a11y_label = label.clone();
+        let group = SharedString::from(format!("local-first-row-{row}"));
+        let wash = super::view::cells::row_wash(row, &group, false, false, focused, None);
+        div()
+            .id((debug_id, row))
+            .debug_selector(move || debug_id.to_owned())
+            .map(|d| match self.measured.cols {
+                Some(c) => d.w(c.row).flex_none(),
+                None => d.w_full(),
+            })
+            .h(self.row_height())
+            .px(theme::s_12())
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, _| {
+                    // Not a press on empty space: no marquee.
+                    this.press.row = true;
+                }),
+            )
+            .a11y_item(row, false, false, move || a11y_label.to_string())
+            .a11y_open_close(open, cx.entity().downgrade(), move |this, _, cx| {
+                if subfolders {
+                    this.toggle_subfolders(cx);
+                } else {
+                    this.toggle_local_first(cx);
+                }
+            })
+            .group(group)
+            .relative()
+            .cursor_pointer()
+            .child(wash)
+            .child(
+                div()
+                    .size(theme::tree_chevron())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        svg()
+                            .path(Icon::ChevronRight.path())
+                            .size(theme::icon_sm())
+                            .text_color(theme::text_subtle())
+                            .with_transformation(gpui::Transformation::rotate(gpui::radians(
+                                if open {
+                                    std::f32::consts::FRAC_PI_2
+                                } else {
+                                    0.
+                                },
+                            ))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(theme::fs_14())
+                    .text_color(theme::text_muted())
+                    .child(label),
+            )
+            .child(div().flex_1().h(px(1.)).bg(theme::line()))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                window.focus(&this.list_focus, cx);
+                if subfolders {
+                    this.toggle_subfolders(cx);
+                } else {
+                    this.toggle_local_first(cx);
+                }
+            }))
+            .into_any_element()
     }
 
     /// The extra row at list row `row`: "Similar results" with a chevron, opened and closed by a

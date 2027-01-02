@@ -4,7 +4,7 @@
 
 //! The welcome page: on the very first run it is the first tab, with nothing to do but go through
 //! it, or press Get started right away; the tab then turns into Home in place. The page itself,
-//! its four steps and what they set, is `welcome/page.rs`; here is the tab that shows it.
+//! its five steps and what they set, is `welcome/page.rs`; here is the tab that shows it.
 //!
 //! The page opens by itself only on a first run (no settings file); someone who updates doesn't
 //! get it, What's new mentions it once instead. It opens again in a tab of its own from
